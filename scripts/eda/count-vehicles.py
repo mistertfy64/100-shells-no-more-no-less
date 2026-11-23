@@ -35,5 +35,5 @@ for file in sorted(files):
     print(f"{file}: ",end="")
     
     for detection in detections:
-      print(f"{detections[detection]} {detection}(s)", end="")
-    print("\n")
+      print(f"{detections[detection]} {detection}(s) ", end="")
+    print("")
