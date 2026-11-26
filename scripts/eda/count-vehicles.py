@@ -5,6 +5,27 @@ Counts number of cars in each image
 from ultralytics import YOLO
 import matplotlib.pyplot as plt
 import os
+import re
+
+
+def get_date_from_file_name(file_name: str):
+    return re.search(r"(?<!\d)\d{8}(?!\d)", file_name)
+
+
+def get_time_from_file_name(file_name: str):
+    return re.search(r"(?<!\d)\d{6}(?!\d)", file_name)
+
+
+def convert_time_to_seconds(number: int | str):
+    number = int(number)
+    h, remainder = divmod(number, 10000)
+    m, s = divmod(remainder, 100)
+
+    seconds = h * 3600 + m * 60 + s
+    return seconds
+
+
+data = {}
 
 model = YOLO("yolov8n.pt")  # downloads automatically on first run
 source_directory = input(
@@ -40,18 +61,26 @@ for file in sorted(files):
                 detections[class_name] = 0
             detections[class_name] += 1
 
-    print(f"{file}: ", end="")
-
     total = 0
     for detection in detections:
-        print(f"{detections[detection]} {detection}(s) ", end="")
         total += detections[detection]
-    totals.append(total)
-    print(f"total: {total}")
-    print("")
 
-plt.plot(totals, color="blue")
-plt.grid(True)
+    date_match = get_date_from_file_name(file)
+    time_in_day_match = get_time_from_file_name(file)
+    if not date_match or not time_in_day_match:
+        continue
 
-# TODO: Change file name
-plt.savefig(f"output/graph.png")
+    date = date_match.group(0)
+    if date not in data:
+        data[date] = {}
+    seconds = convert_time_to_seconds(int(time_in_day_match.group(0)))
+    data[date][seconds] = total
+
+for day in data:
+    times, amount = zip(*sorted(data[day].items()))
+    plt.plot(times, amount, color="blue")
+    plt.grid(True)
+
+    # TODO: Change file name
+    plt.savefig(f"output/{day}.png")
+    plt.cla()
