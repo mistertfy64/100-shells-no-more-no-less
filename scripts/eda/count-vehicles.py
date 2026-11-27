@@ -6,7 +6,7 @@ from ultralytics import YOLO
 import matplotlib.pyplot as plt
 import os
 import re
-
+import csv
 
 def get_date_from_file_name(file_name: str):
     return re.search(r"(?<!\d)\d{8}(?!\d)", file_name)
@@ -84,3 +84,8 @@ for day in data:
     # TODO: Change file name
     plt.savefig(f"output/{day}.png")
     plt.cla()
+
+    with open(f"output/cars-{day}.csv", "w", newline="", encoding="utf-8") as file:
+      writer = csv.writer(file)
+      writer.writerow(["time", "cars"])
+      writer.writerows(data[day].items())
