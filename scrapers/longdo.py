@@ -12,7 +12,8 @@ def download(year, output_dir, full):
     url = f"https://event.longdo.com/feed/{year}"
     mode = "full" if full else "sample"
     output_dir.mkdir(parents=True, exist_ok=True)
-    raw_path = output_dir / f"events-{year}.{mode}.raw"
+    extension = "csv" if full else "raw"
+    raw_path = output_dir / f"events-{year}.{mode}.{extension}"
     metadata_path = raw_path.with_suffix(".json")
     request = Request(url, headers={"User-Agent": "BangkokTrafficDSDE/0.1"})
     sample_limit = 64 * 1024

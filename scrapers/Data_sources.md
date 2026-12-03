@@ -6,7 +6,7 @@ Run the commands from the repository root. The three collectors use public HTTP 
 
 - **API** — `GET https://event.longdo.com/feed/2026` returns UTF-8 CSV. [Longdo historical downloads](https://traffic.longdo.com/en/download)
 - **Collector** — `python scrapers/longdo.py --year 2026 --full`
-- **Files** — `data/raw/longdo/events-2026.full.raw` is the original CSV response. `events-2026.full.json` in the same directory contains response metadata.
+- **Files** — `data/raw/longdo/events-2026.full.csv` is the original CSV response. `events-2026.full.json` in the same directory contains response metadata. The optional `.sample.raw` preview may end mid-record.
 - **Coverage** — The downloaded file contains 72,501 incident reports across Thailand. The CCTV study uses August 25–31, 2026. Confirm the timezone of the event fields before matching by hour.
 - **Attribution** — Longdo Traffic. Reuse terms for this specific annual export are unverified.
 
