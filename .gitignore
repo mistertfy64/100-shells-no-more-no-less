@@ -1,4 +1,6 @@
-data/raw
+/data/
+/scrapers/data/
+/output/
+/timestamp_detection.csv
 *.pt
 .venv
-output/**/*
