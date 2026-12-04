@@ -13,7 +13,7 @@ from pathlib import Path
 
 import duckdb
 
-TABLES = ["camera_hourly", "city_hourly", "camera_summary"]
+TABLES = ["camera_hourly", "city_hourly", "camera_summary", "incidents"]
 
 # Each query counts problems, so it must return 0
 CHECKS = {

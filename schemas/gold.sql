@@ -54,6 +54,30 @@ SELECT
 FROM gold.camera_hourly
 GROUP BY ALL;
 
+-- One row per accident or breakdown reported in or around Bangkok.
+-- Progress updates, and reports within 30 minutes and about 500 m of an earlier one, are left out as repeats.
+CREATE OR REPLACE TABLE gold.incidents AS
+WITH incidents AS (
+    SELECT
+        incident_id,
+        CASE incident_type WHEN 1 THEN 'breakdown' ELSE 'accident' END AS kind,
+        title,
+        latitude,
+        longitude,
+        started_at
+    FROM silver.incidents
+    WHERE incident_type IN (1, 3) AND regexp_matches(title, '^(อุบัติเหตุ|รถเสีย)')
+)
+SELECT *, hour(started_at) AS hour_of_day, isodow(started_at) >= 6 AS is_weekend
+FROM incidents AS later
+WHERE NOT EXISTS (
+    FROM incidents AS earlier
+    WHERE (earlier.started_at, earlier.incident_id) < (later.started_at, later.incident_id)
+        AND later.started_at - earlier.started_at <= INTERVAL 30 MINUTE
+        AND abs(earlier.latitude - later.latitude) < 0.0045
+        AND abs(earlier.longitude - later.longitude) < 0.0045
+);
+
 -- One row per camera. busiest_hour is on weekdays before 18:00. Both it and weekend_change leave out hours with rain.
 -- weekend_change compares the same hours, so -0.2 means 20% fewer vehicles at weekends.
 CREATE OR REPLACE TABLE gold.camera_summary AS
