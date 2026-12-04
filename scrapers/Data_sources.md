@@ -6,7 +6,7 @@ Run the commands from the repository root. The three collectors use public HTTP 
 
 - **API** — `GET https://event.longdo.com/feed/2026` returns UTF-8 CSV. [Longdo historical downloads](https://traffic.longdo.com/en/download)
 - **Collector** — `python scrapers/longdo.py --year 2026 --full`
-- **Files** — `data/raw/longdo/events-2026.full.csv` is the CSV response cut down to events active between the first and last timestamps in `data/raw/counts.csv` and `data/raw/detections.csv`, which must exist first. `events-2026.full.json` in the same directory contains response metadata. The optional `.sample.raw` preview may end mid-record.
+- **Files** — `data/raw/longdo/events-2026.full.csv` is the CSV response cut down to events active between the first and last timestamps in `data/yolo_new/counts.csv` and `data/yolo_new/detections.csv`, which must exist first. `events-2026.full.json` in the same directory contains response metadata. The optional `.sample.raw` preview may end mid-record.
 - **Coverage** — The saved file contains 900 of the year's 72,501 incident reports across Thailand. The CCTV study uses August 25–31, 2026. Confirm the timezone of the event fields before matching by hour.
 - **Attribution** — Longdo Traffic. Reuse terms for this specific annual export are unverified.
 
@@ -46,7 +46,7 @@ Run the commands from the repository root. The three collectors use public HTTP 
 - **API** — `GET https://archive-api.open-meteo.com/v1/archive` returns JSON for requested coordinates, dates, hourly variables, and timezone. The collector requests the Best Match model selection. [Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
 - **Collector** — `python scrapers/open_meteo.py`
 - **Files** — `data/raw/weather/open-meteo-2026-08-25_2026-08-31.csv` with matching `.response.json` and `.metadata.json` files.
-- **Coverage** — 966 rows across six weather grid locations in the CCTV study area, with one row per location per hour from August 25, 06:00 through August 31, 22:00, 2026 in Asia/Bangkok. The range follows the camera timestamps in `data/raw/counts.csv` and `data/raw/detections.csv`. Values are gridded estimates.
+- **Coverage** — 966 rows across six weather grid locations in the CCTV study area, with one row per location per hour from August 25, 06:00 through August 31, 22:00, 2026 in Asia/Bangkok. The range follows the camera timestamps in `data/yolo_new/counts.csv` and `data/yolo_new/detections.csv`. Values are gridded estimates.
 - **Attribution** — Weather data by Open-Meteo, CC BY 4.0. Free API access is for non-commercial use. [Open-Meteo terms](https://open-meteo.com/en/terms)
 
 | CSV column | Meaning |

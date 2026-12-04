@@ -15,11 +15,11 @@ from pathlib import Path
 import duckdb
 
 SOURCES = {
-    "camera_counts_raw": "counts.csv",
-    "camera_detections_raw": "detections.csv",
-    "longdo_events_raw": "longdo/events-*.full.csv",
-    "osm_roads_raw": "osm/roads.csv",
-    "open_meteo_hourly_raw": "weather/open-meteo-*.csv",
+    "camera_counts_raw": "yolo_new/counts.csv",
+    "camera_detections_raw": "yolo_new/detections.csv",
+    "longdo_events_raw": "raw/longdo/events-*.full.csv",
+    "osm_roads_raw": "raw/osm/roads.csv",
+    "open_meteo_hourly_raw": "raw/weather/open-meteo-*.csv",
 }
 TRACKING_COLUMNS = 4
 
@@ -58,9 +58,9 @@ def main():
         connection.execute("USE lake")
         connection.execute(Path("schemas/bronze.sql").read_text(encoding="utf-8"))
         for table, pattern in SOURCES.items():
-            paths = sorted(Path("data/raw").glob(pattern))
+            paths = sorted(Path("data").glob(pattern))
             if not paths:
-                print(f"{table}: no file matches data/raw/{pattern}")
+                print(f"{table}: no file matches data/{pattern}")
             for path in paths:
                 load(connection, table, path)
 
