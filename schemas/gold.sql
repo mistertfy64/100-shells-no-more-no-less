@@ -6,15 +6,39 @@
 -- Both are 1 when normal, and 1.25 when 25% above normal. At night the model misses more vehicles, so
 -- traffic_index is too low from 18:00. Use vs_usual there.
 --
+-- To compare places, use queued: the vehicles in an image that have at least two others close by, measured in
+-- vehicle lengths. Under 3 is a clear road, and 8 or more is a crowded one, which can also be a red light.
+--
 -- rain_mm is measured at the rain station nearest the camera. Rain on the lens hides vehicles from the model, so
 -- leave out hours with rain when comparing days. Don't use it to show how rain affects traffic.
 
 CREATE SCHEMA IF NOT EXISTS gold;
 
--- One row per camera per hour. vehicles and each type are averages per image.
+-- One row per camera per hour. vehicles, each type and queued are averages per image.
 -- Hours with fewer than 4 valid images are left out, so a missing row means no data rather than no traffic.
 CREATE OR REPLACE TABLE gold.camera_hourly AS
-WITH hours AS (
+WITH boxes AS (
+    SELECT
+        image_file,
+        row_number() OVER () AS box,
+        (x1 + x2) / 2 AS x,
+        (y1 + y2) / 2 AS y,
+        sqrt((x2 - x1) * (y2 - y1)) AS size
+    FROM silver.detections
+),
+queued AS (
+    SELECT image_file, count(*) AS queued
+    FROM (
+        SELECT a.image_file, a.box
+        FROM boxes AS a
+        JOIN boxes AS b ON a.image_file = b.image_file AND a.box != b.box
+            AND sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2) < 1.6 * (a.size + b.size) / 2
+        GROUP BY ALL
+        HAVING count(*) >= 2
+    )
+    GROUP BY image_file
+),
+hours AS (
     SELECT
         camera_id,
         date_trunc('hour', observed_at) AS hour_start,
@@ -24,8 +48,10 @@ WITH hours AS (
         avg(motorcycle) AS motorcycle,
         avg(bus) AS bus,
         avg(truck) AS truck,
+        avg(coalesce(queued, 0)) FILTER (total IS NOT NULL) AS queued,
         any_value(rain_mm) AS rain_mm
     FROM silver.observations_joined
+    LEFT JOIN queued USING (image_file)
     GROUP BY ALL
     HAVING count(total) >= 4
 )

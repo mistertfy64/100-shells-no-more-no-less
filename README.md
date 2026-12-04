@@ -22,7 +22,7 @@ cctv
    uv run --no-project python -m zipfile -e ../data.zip .
    ```
 
-For the dashboard, you can stop here: the tables are in `data/gold/` and `data/analysis/`. [gold.sql](schemas/gold.sql) explains the columns.
+For the [dashboard](#dashboard), you can stop here: the tables are in `data/gold/` and `data/analysis/`. [gold.sql](schemas/gold.sql) explains the columns.
 
 ## Run everything
 
@@ -43,7 +43,13 @@ uvx prefect server start
 
 [Data_sources.md](scrapers/Data_sources.md) describes the scraped data.
 
-## Image processing and dashboard
+## Dashboard
+
+```sh
+uvx streamlit run streamlit/main.py
+```
+
+## Image processing
 
 Linux only, because the project dependencies include `nvidia-cufile`. On Windows, use WSL.
 
@@ -56,9 +62,4 @@ mkdir -p ./data/raw/initial/100_cameras
 Generate mock data:
 ```sh
 uv run scripts/eda/count-vehicles.py
-```
-
-Start `streamlit`:
-```sh
-uv run streamlit run streamlit/main.py
 ```
