@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["prefect>=3"]
+# dependencies = ["prefect>=3", "opentelemetry-api<1.46"]
 # ///
 """
 Runs every step, from collecting the data to the analysis

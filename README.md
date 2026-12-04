@@ -38,7 +38,7 @@ This collects the external data if it's missing, builds the bronze, silver and g
 To see the runs in a browser, start Prefect and open http://127.0.0.1:4200:
 
 ```sh
-uvx prefect server start
+uvx --with "opentelemetry-api<1.46" prefect server start
 ```
 
 [Data_sources.md](scrapers/Data_sources.md) describes the scraped data.
