@@ -5,6 +5,9 @@
 --   vs_usual       vehicles compared with the same camera at the same hour on every day. Compares days.
 -- Both are 1 when normal, and 1.25 when 25% above normal. At night the model misses more vehicles, so
 -- traffic_index is too low from 18:00. Use vs_usual there.
+--
+-- rain_mm is measured at the rain station nearest the camera. Rain on the lens hides vehicles from the model, so
+-- leave out hours with rain when comparing days. Don't use it to show how rain affects traffic.
 
 CREATE SCHEMA IF NOT EXISTS gold;
 
@@ -51,7 +54,7 @@ SELECT
 FROM gold.camera_hourly
 GROUP BY ALL;
 
--- One row per camera. busiest_hour is on weekdays before 18:00.
+-- One row per camera. busiest_hour is on weekdays before 18:00. Both it and weekend_change leave out hours with rain.
 -- weekend_change compares the same hours, so -0.2 means 20% fewer vehicles at weekends.
 CREATE OR REPLACE TABLE gold.camera_summary AS
 WITH by_hour AS (
@@ -61,6 +64,7 @@ WITH by_hour AS (
         avg(vehicles) FILTER (NOT is_weekend) AS weekday,
         avg(vehicles) FILTER (is_weekend) AS weekend
     FROM gold.camera_hourly
+    WHERE rain_mm = 0
     GROUP BY ALL
 ),
 patterns AS (

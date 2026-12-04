@@ -35,15 +35,26 @@ SELECT
 FROM (FROM bronze.osm_roads_raw QUALIFY ingested_at = max(ingested_at) OVER (PARTITION BY source_file))
 WHERE regexp_full_match(road_class, '(motorway|trunk|primary|secondary|tertiary)(_link)?|unclassified|residential');
 
--- One row per weather location per hour. rain_mm and precipitation_mm cover the hour before measured_at.
+-- One row per rain station per hour. rain_mm is the rain that fell in the hour from hour_start.
+CREATE OR REPLACE TABLE silver.rain AS
+SELECT
+    station_code,
+    station_name,
+    latitude::DOUBLE AS latitude,
+    longitude::DOUBLE AS longitude,
+    hour_start::TIMESTAMP AS hour_start,
+    rain_mm::DOUBLE AS rain_mm
+FROM bronze.bma_rain_raw
+QUALIFY row_number() OVER (PARTITION BY station_code, hour_start ORDER BY ingested_at DESC) = 1;
+
+-- One row per weather location per hour. Its rainfall is left out, because it is estimated by a weather model
+-- and often disagrees with the camera images. silver.rain is measured.
 CREATE OR REPLACE TABLE silver.weather AS
 SELECT
     location_id::INTEGER AS weather_location_id,
     left(time_bangkok, 16)::TIMESTAMP AS measured_at,
     grid_latitude::DOUBLE AS latitude,
     grid_longitude::DOUBLE AS longitude,
-    rain_mm::DOUBLE AS rain_mm,
-    precipitation_mm::DOUBLE AS precipitation_mm,
     temperature_c::DOUBLE AS temperature_c,
     relative_humidity_pct::DOUBLE AS relative_humidity_pct,
     cloud_cover_pct::DOUBLE AS cloud_cover_pct
@@ -67,7 +78,7 @@ SELECT
 FROM (FROM bronze.longdo_events_raw QUALIFY ingested_at = max(ingested_at) OVER (PARTITION BY source_file))
 WHERE latitude::DOUBLE BETWEEN 13.49 AND 13.96 AND longitude::DOUBLE BETWEEN 100.32 AND 100.94;
 
--- One row per camera, with its main road and weather location.
+-- One row per camera, with its main road, and its nearest rain station and weather location.
 -- The road is the nearest one, except at intersections where the camera's description names another.
 CREATE OR REPLACE TABLE silver.cameras AS
 WITH named_roads (camera_id, named_road) AS (
@@ -108,6 +119,11 @@ nearest_weather AS (
     SELECT camera_id, arg_min(weather_location_id, ST_Distance(point, to_metres(ST_Point(w.longitude, w.latitude)))) AS weather_location_id
     FROM cameras, (SELECT DISTINCT weather_location_id, latitude, longitude FROM silver.weather) AS w
     GROUP BY camera_id
+),
+nearest_rain AS (
+    SELECT camera_id, arg_min(station_code, ST_Distance(point, to_metres(ST_Point(r.longitude, r.latitude)))) AS rain_station
+    FROM cameras, (SELECT DISTINCT station_code, latitude, longitude FROM silver.rain) AS r
+    GROUP BY camera_id
 )
 SELECT
     camera_id::INTEGER AS camera_id,
@@ -117,9 +133,11 @@ SELECT
     longitude::DOUBLE AS longitude,
     road_id,
     round(distance, 1) AS road_distance_m,
+    rain_station,
     weather_location_id
 FROM cameras
 LEFT JOIN nearest_road USING (camera_id)
+LEFT JOIN nearest_rain USING (camera_id)
 LEFT JOIN nearest_weather USING (camera_id);
 
 -- One row per incident within 500 m of a camera
@@ -240,13 +258,12 @@ SELECT
     air.cloud_cover_pct,
     coalesce(active_incidents, 0) AS active_incidents,
     r.road_id IS NOT NULL AS has_road,
-    rain.measured_at IS NOT NULL AND air.measured_at IS NOT NULL AS has_weather
+    rain.hour_start IS NOT NULL AND air.measured_at IS NOT NULL AS has_weather
 FROM silver.observations AS o
 LEFT JOIN silver.cameras AS c USING (camera_id)
 LEFT JOIN silver.roads AS r USING (road_id)
--- Rainfall for 06:15 is in the 07:00 row. Other values are measured on the hour, so use the nearest one.
-LEFT JOIN silver.weather AS rain ON rain.weather_location_id = c.weather_location_id
-    AND rain.measured_at = date_trunc('hour', observed_at) + INTERVAL 1 HOUR
+LEFT JOIN silver.rain ON rain.station_code = c.rain_station AND rain.hour_start = date_trunc('hour', observed_at)
+-- Temperature and the rest are measured on the hour, so use the nearest one
 LEFT JOIN silver.weather AS air ON air.weather_location_id = c.weather_location_id
     AND air.measured_at = date_trunc('hour', observed_at + INTERVAL 30 MINUTE)
 LEFT JOIN incidents USING (image_file);

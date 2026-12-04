@@ -22,6 +22,7 @@ SOURCES = {
     "image_hashes_raw": "raw/image_hashes.csv",
     "longdo_events_raw": "raw/longdo/events-*.full.csv",
     "osm_roads_raw": "raw/osm/roads.csv",
+    "bma_rain_raw": "raw/bma_rain/bma-rain-*.csv",
     "open_meteo_hourly_raw": "raw/weather/open-meteo-*.csv",
 }
 TRACKING_COLUMNS = 4

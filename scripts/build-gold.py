@@ -20,6 +20,7 @@ CHECKS = {
     "repeated camera hours": "SELECT count(*) - count(DISTINCT (camera_id, hour_start)) FROM gold.camera_hourly",
     "repeated city hours": "SELECT count(*) - count(DISTINCT hour_start) FROM gold.city_hourly",
     "cameras without a summary": "SELECT count(*) FROM gold.camera_summary WHERE daytime_vehicles IS NULL OR weekend_change IS NULL",
+    "hours without rainfall": "SELECT count(*) FROM gold.camera_hourly WHERE rain_mm IS NULL",
     "hours without a traffic index": "SELECT count(*) FROM gold.camera_hourly WHERE traffic_index IS NULL",
 }
 

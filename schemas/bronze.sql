@@ -136,6 +136,20 @@ CREATE TABLE IF NOT EXISTS bronze.osm_roads_raw (
     ingested_at       TIMESTAMPTZ NOT NULL
 );
 
+-- data/raw/bma_rain/bma-rain-*.csv: one row per rain station per hour
+CREATE TABLE IF NOT EXISTS bronze.bma_rain_raw (
+    station_code      VARCHAR,
+    station_name      VARCHAR,
+    latitude          VARCHAR,
+    longitude         VARCHAR,
+    hour_start        VARCHAR,
+    rain_mm           VARCHAR,
+    source_file       VARCHAR NOT NULL,
+    source_row_number INTEGER NOT NULL,
+    file_sha256       VARCHAR NOT NULL,
+    ingested_at       TIMESTAMPTZ NOT NULL
+);
+
 -- data/raw/weather/open-meteo-*.csv: one row per location per hour
 CREATE TABLE IF NOT EXISTS bronze.open_meteo_hourly_raw (
     location_id           VARCHAR,
