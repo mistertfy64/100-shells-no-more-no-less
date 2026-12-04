@@ -1,4 +1,5 @@
 import argparse
+import csv
 import json
 import os
 import shutil
@@ -7,8 +8,23 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from camera_period import camera_period
+
+
+def keep_events_between(path, first, last):
+    """Drop events that were not active at any point between first and last."""
+    with path.open(encoding="utf-8", newline="") as file:
+        header, *events = csv.reader(file)
+    start, stop = header.index("start"), header.index("stop")
+    kept = [event for event in events if event[start] <= last and event[stop] >= first]
+    with path.open("w", encoding="utf-8", newline="") as file:
+        csv.writer(file).writerows([header, *kept])
+    return len(kept)
+
 
 def download(year, output_dir, full):
+    if full:
+        first, last = camera_period()
     url = f"https://event.longdo.com/feed/{year}"
     mode = "full" if full else "sample"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -43,6 +59,10 @@ def download(year, output_dir, full):
                 if full and expected and metadata["bytes_saved"] != int(expected):
                     raise OSError("Response ended before the advertised content length")
                 temporary.close()
+                if full:
+                    metadata["events_saved"] = keep_events_between(temporary_path, first, last)
+                    metadata["period"] = [first, last]
+                    metadata["bytes_saved"] = temporary_path.stat().st_size
                 os.replace(temporary_path, raw_path)
             finally:
                 temporary_path.unlink(missing_ok=True)
@@ -56,7 +76,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--year", type=int, default=2026)
     parser.add_argument("--output-dir", type=Path, default=Path("data/raw/longdo"))
-    parser.add_argument("--full", action="store_true", help="Save the entire annual response")
+    parser.add_argument("--full", action="store_true", help="Read the entire annual response and save events from the camera period")
     args = parser.parse_args()
     try:
         download(args.year, args.output_dir, args.full)

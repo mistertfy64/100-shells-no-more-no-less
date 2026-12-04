@@ -4,3 +4,4 @@
 /timestamp_detection.csv
 *.pt
 .venv
+__pycache__/
