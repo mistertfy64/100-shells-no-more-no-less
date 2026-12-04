@@ -1,6 +1,7 @@
 /data/
 /scrapers/data/
 /output/
+/lakehouse/
 /timestamp_detection.csv
 *.pt
 .venv

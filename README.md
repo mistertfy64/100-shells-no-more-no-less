@@ -13,6 +13,11 @@ Generate mock data:
 uv run scripts/eda/count-vehicles.py
 ```
 
+Load the files in `data/raw` into the bronze tables:
+```sh
+uv run scripts/load-bronze.py
+```
+
 Start `streamlit`:
 ```sh
 uv run streamlit run streamlit/main.py
