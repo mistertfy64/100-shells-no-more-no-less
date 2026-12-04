@@ -39,7 +39,7 @@ def find_level(queued):
 
 
 def load_hours():
-    """Loads the cameras, and their hours before 18:00. Cameras with the same name are one place."""
+    """Loads the cameras, and their hours before 18:00. Cameras with the same name and road are one place."""
     cameras = load("gold/camera_summary")
     cameras["name"] = camera_name(cameras.location)
     position = cameras[["latitude", "longitude"]]
@@ -47,6 +47,8 @@ def load_hours():
     is_far = ((position - position.groupby(cameras.name).transform("first")).abs() > 0.005).any(axis=1)
     cameras.loc[is_far, "name"] += " (2)"
     cameras["road_name"] = cameras.road_name.str.replace("พระรามที่", "พระราม")
+    has_more_roads = cameras.groupby("name").road_name.transform("nunique") > 1
+    cameras.loc[has_more_roads, "name"] += " (" + cameras.road_name + ")"
     hours = load("gold/camera_hourly", ["hour_start"])
     return cameras, hours[~hours.is_night].merge(cameras[["camera_id", "name", "road_name"]], on="camera_id")
 

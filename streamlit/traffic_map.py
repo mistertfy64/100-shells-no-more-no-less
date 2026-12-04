@@ -1,3 +1,5 @@
+import json
+import math
 from urllib.parse import quote
 
 import altair as alt
@@ -11,10 +13,10 @@ from common import (
 
 RAIN, NO_DATA = "ฝนตก", "ไม่มีภาพ"
 RARELY, SOMETIMES, OFTEN = "แทบไม่แน่น", "แน่นบางช่วง", "แน่นเกินครึ่งของเวลา"
-# Color and size in pixels. The last ones are drawn on top, so crowded places stand out.
+# Color and line width in pixels. The last ones are drawn on top, so crowded places stand out.
 LEVELS = {
-    NO_DATA: ("#c4c4c4", 4), RAIN: ("#4aa3ec", 7), CLEAR: (GREEN, 7), MEDIUM: (YELLOW, 10), CROWDED: (RED, 15),
-    RARELY: (GREEN, 7), SOMETIMES: (YELLOW, 10), OFTEN: (RED, 15),
+    NO_DATA: ("#b4b4b4", 2), RAIN: ("#4aa3ec", 3), CLEAR: (GREEN, 3), MEDIUM: (YELLOW, 4), CROWDED: (RED, 5),
+    RARELY: (GREEN, 3), SOMETIMES: (YELLOW, 4), OFTEN: (RED, 5),
 }
 HEAT = [[255, 237, 160], [254, 204, 92], [253, 141, 60], [240, 59, 32], [189, 0, 38]]
 WARNING = (
@@ -24,18 +26,40 @@ WARNING = (
 )
 
 
-def place_layer(places, selected):
-    """Draws the places, colored by level. The tooltip shows status."""
-    table = places.sort_values("level", key=lambda levels: levels.map(list(LEVELS).index))
-    chosen = table.name == selected
-    table["fill"] = [[*rgb(LEVELS[level][0]), 225] for level in table.level]
-    table["line"] = [[25, 25, 25] if is_chosen else [255, 255, 255] for is_chosen in chosen]
-    table["radius"] = [LEVELS[level][1] + 4 * is_chosen for level, is_chosen in zip(table.level, chosen)]
-    return pdk.Layer(
-        "ScatterplotLayer", table[["name", "status", "longitude", "latitude", "fill", "line", "radius"]], id="places",
-        pickable=True, stroked=True, get_position=["longitude", "latitude"], get_fill_color="fill",
-        get_line_color="line", get_radius="radius", radius_units="'pixels'", get_line_width=1.5, line_width_units="'pixels'",
-    )
+def road_layers(places, selected):
+    """Draws the road at each place, colored by level. The tooltip shows status."""
+    roads = load("gold/camera_roads").merge(cameras[["camera_id", "name"]]).merge(places)
+    roads = roads.sort_values("level", key=lambda levels: levels.map(list(LEVELS).index))
+    roads["path"] = roads.path.map(json.loads)
+    # Streamlit fades every line after a click, but not outlines, so each road is the outline of a flat shape: there and back
+    roads["outline"] = [path + path[::-1] for path in roads.path]
+    roads["color"] = [[*rgb(LEVELS[level][0]), 110] for level in roads.level]
+    roads["width"] = [LEVELS[level][1] for level in roads.level]
+
+    def draw(table, name, color, width):
+        return pdk.Layer("PolygonLayer", table[["outline", "color", "width"]], id=name, get_polygon="outline", filled=False,
+                         stroked=True, get_line_color=color, get_line_width=width, line_width_units="'pixels'", line_joint_rounded=True)
+
+    # Invisible and wide, so the roads are easy to click
+    click = pdk.Layer("PathLayer", roads[["name", "status", "path"]], id="places", pickable=True, opacity=0, get_path="path",
+                      get_width=20, width_units="'pixels'")
+    return [draw(roads[roads.name == selected], "selected", [25, 25, 25], "width + 5"), draw(roads, "roads", "color", "width"), click]
+
+
+def camera_layers():
+    """Draws each camera, and a cone where it points if that is known."""
+    cones = cameras.dropna(subset="facing")
+    # 350 m long and 50 degrees wide
+    cones = pd.DataFrame({"cone": [
+        [[x, y]] + [[x + 350 * math.sin(math.radians(facing + turn)) / 107_800, y + 350 * math.cos(math.radians(facing + turn)) / 111_000]
+                    for turn in range(-25, 26, 10)]
+        for x, y, facing in zip(cones.longitude, cones.latitude, cones.facing)
+    ]})
+    return [
+        pdk.Layer("PolygonLayer", cones, id="cones", get_polygon="cone", get_fill_color=[25, 25, 25, 90], stroked=False),
+        pdk.Layer("ScatterplotLayer", cameras[["longitude", "latitude"]], id="cameras", get_position=["longitude", "latitude"],
+                  get_fill_color=[25, 25, 25], get_radius=3, radius_units="'pixels'"),
+    ]
 
 
 def incident_layer(incidents):
@@ -49,12 +73,12 @@ def incident_layer(incidents):
 
 
 def legend(levels, extra=""):
-    dots = "".join(
-        f'<span><span style="display:inline-block;width:{LEVELS[level][1] * 1.3}px;height:{LEVELS[level][1] * 1.3}px;'
-        f'border-radius:50%;vertical-align:middle;background:{LEVELS[level][0]}"></span> {level}</span>'
+    lines = "".join(
+        f'<span><span style="display:inline-block;width:24px;height:{LEVELS[level][1]}px;'
+        f'border-radius:4px;vertical-align:middle;background:{LEVELS[level][0]}"></span> {level}</span>'
         for level in levels
     )
-    st.html(f'<div style="display:flex;flex-wrap:wrap;gap:4px 24px;font-size:15px">{dots}<span>{extra}</span></div>')
+    st.html(f'<div style="display:flex;flex-wrap:wrap;gap:4px 24px;font-size:15px">{lines}<span>{extra}</span></div>')
 
 
 def show_place(name, cameras, hours):
@@ -114,16 +138,18 @@ def show_city(places, hours, day, hour):
     st.altair_chart(cells.properties(height=260), key=chart, on_select=lambda: choose_time(chart))
     st.caption("กดที่ช่องเพื่อดูช่วงเวลานั้นบนแผนที่ ยิ่งแดงยิ่งแน่นหลายจุด สีฟ้าคือฝนตก ช่องว่างคือไม่มีภาพ")
     st.markdown("แน่นที่สุด: " + (", ".join(f"**{name}**" for name in crowded.name[:3]) or "ไม่มี"))
-    st.info("กดที่จุดบนแผนที่เพื่อดูรายละเอียด", icon=":material/touch_app:")
+    st.info("กดที่เส้นบนแผนที่เพื่อดูรายละเอียด", icon=":material/touch_app:")
 
 
 cameras, hours = load_hours()
 incidents = load("gold/incidents", ["started_at"])
-places = cameras.groupby("name")[["longitude", "latitude"]].mean()
+places = pd.DataFrame(index=sorted(cameras.name.unique())).rename_axis("name")
 
 st.title("แผนที่จราจรกรุงเทพฯ")
 NOW, WEEK, INCIDENTS = "แน่นตอนไหน", "แน่นบ่อย", "อุบัติเหตุและรถเสีย"
-mode = st.segmented_control("แผนที่", [NOW, WEEK, INCIDENTS], default=NOW, required=True, label_visibility="collapsed")
+with st.container(horizontal=True, vertical_alignment="center", gap="large"):
+    mode = st.segmented_control("แผนที่", [NOW, WEEK, INCIDENTS], default=NOW, required=True, label_visibility="collapsed")
+    show_cameras = mode != INCIDENTS and st.toggle("แสดงกล้อง", help="กรวยคือทิศที่กล้องหันโดยประมาณ กล้องที่ไม่มีกรวยคือไม่ทราบทิศ")
 
 if mode == NOW:
     day_column, hour_column = st.columns([3, 2], gap="large", vertical_alignment="bottom")
@@ -162,7 +188,9 @@ with left:
         st.pydeck_chart(bangkok_map([heat, dots], zoom=10.3), height=520)
         st.caption("ยิ่งแดงยิ่งเกิดใกล้กันหลายครั้ง แต่ละจุดคือหนึ่งเหตุการณ์ที่แจ้งใน Longdo วันที่ 25–31 สิงหาคม 2569")
     else:
-        layers = [place_layer(places, selected)]
+        layers = road_layers(places, selected)
+        if show_cameras:
+            layers += camera_layers()
         if mode == NOW:
             layers.append(incident_layer(incidents[incidents.started_at.dt.floor("h") == moment]))
         st.pydeck_chart(bangkok_map(layers, zoom=11), height=520, on_select="rerun", key="map")
@@ -170,7 +198,7 @@ with left:
             legend([CROWDED, MEDIUM, CLEAR, RAIN, NO_DATA], "▲ อุบัติเหตุหรือรถเสีย")
         else:
             legend([OFTEN, SOMETIMES, RARELY])
-        st.caption("ดูจากจำนวนรถที่อยู่ชิดกันในภาพ จุดที่แน่นอาจเป็นรถติดไฟแดง")
+        st.caption("เส้นคือถนนที่กล้องอยู่ ไม่เกิน 400 เมตรจากกล้อง ดูจากจำนวนรถที่อยู่ชิดกันในภาพ ซึ่งอาจเป็นรถติดไฟแดง")
 
 with right:
     if selected:

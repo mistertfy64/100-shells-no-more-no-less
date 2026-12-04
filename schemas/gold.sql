@@ -106,8 +106,20 @@ WHERE NOT EXISTS (
 
 -- One row per camera. busiest_hour is on weekdays before 18:00. Both it and weekend_change leave out hours with rain.
 -- weekend_change compares the same hours, so -0.2 means 20% fewer vehicles at weekends.
+-- facing is roughly where the camera points, in degrees clockwise from north. It comes from the camera's description,
+-- and is missing where that is unclear.
 CREATE OR REPLACE TABLE gold.camera_summary AS
-WITH by_hour AS (
+WITH directions (camera_id, facing) AS (
+    VALUES
+        (11, 293), (18, 296), (32, 193), (70, 43), (82, 13), (88, 101), (118, 276), (119, 181),
+        (120, 95), (124, 122), (126, 3), (127, 182), (135, 315), (136, 300), (137, 120), (139, 30),
+        (150, 202), (169, 225), (170, 200), (176, 30), (177, 210), (178, 28), (179, 209), (186, 220),
+        (188, 16), (194, 253), (196, 333), (206, 152), (211, 211), (212, 38), (215, 184), (219, 2),
+        (224, 3), (225, 183), (228, 109), (230, 27), (233, 28), (239, 8), (250, 98), (251, 267),
+        (256, 279), (301, 26), (332, 301), (370, 139), (371, 139), (1060, 9), (1063, 208), (1070, 209),
+        (1071, 20), (1076, 62), (1078, 4), (1103, 349), (1112, 88), (1132, 184), (1361, 223), (1815, 94)
+),
+by_hour AS (
     SELECT
         camera_id,
         hour_of_day,
@@ -142,6 +154,7 @@ SELECT
     location,
     c.latitude,
     c.longitude,
+    facing,
     road_name,
     road_class,
     averages.* EXCLUDE (camera_id),
@@ -149,5 +162,52 @@ SELECT
     weekend_change
 FROM silver.cameras AS c
 LEFT JOIN silver.roads USING (road_id)
+LEFT JOIN directions USING (camera_id)
 LEFT JOIN averages USING (camera_id)
 LEFT JOIN patterns USING (camera_id);
+
+-- Metres, so that distances can be measured
+CREATE OR REPLACE TEMP MACRO to_metres(geometry) AS
+    ST_Transform(geometry, 'EPSG:4326', 'EPSG:32647', always_xy := true);
+
+-- The road within 400 m of each camera, to draw on a map. Where cameras on a road are closer together, each part of
+-- the road belongs to its nearest camera. path is a list of [longitude, latitude].
+CREATE OR REPLACE TABLE gold.camera_roads AS
+WITH cameras AS (
+    SELECT camera_id, road_name, to_metres(ST_Point(longitude, latitude)) AS point
+    FROM silver.cameras
+    JOIN silver.roads USING (road_id)
+),
+lines AS (
+    SELECT road_id, road_name, line, ceil(ST_Length(line) / 20)::INTEGER AS parts
+    FROM (
+        SELECT road_id, road_name, to_metres(ST_GeomFromText(geometry_wkt)) AS line
+        FROM silver.roads
+        SEMI JOIN cameras USING (road_name)
+        WHERE road_class IN ('motorway', 'trunk', 'primary', 'secondary', 'tertiary')
+    )
+),
+nearest AS (
+    SELECT road_id, part, arg_min(camera_id, ST_Distance(point, middle)) AS camera_id
+    FROM (
+        SELECT road_id, road_name, part, ST_LineInterpolatePoint(line, (part + 0.5) / parts) AS middle
+        FROM lines, range(parts) AS numbers (part)
+    )
+    JOIN cameras USING (road_name)
+    WHERE ST_Distance(point, middle) <= 400
+    GROUP BY ALL
+),
+-- Parts next to each other have the same stretch
+stretches AS (
+    SELECT *, part - row_number() OVER (PARTITION BY road_id, camera_id ORDER BY part) AS stretch
+    FROM nearest
+)
+SELECT
+    camera_id,
+    json_extract(ST_AsGeoJSON(ST_Transform(
+        ST_LineSubstring(any_value(line), min(part) / any_value(parts), (max(part) + 1) / any_value(parts)),
+        'EPSG:32647', 'EPSG:4326', always_xy := true
+    )), '$.coordinates')::VARCHAR AS path
+FROM stretches
+JOIN lines USING (road_id)
+GROUP BY camera_id, road_id, stretch;

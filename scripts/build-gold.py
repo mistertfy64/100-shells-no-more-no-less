@@ -13,7 +13,7 @@ from pathlib import Path
 
 import duckdb
 
-TABLES = ["camera_hourly", "city_hourly", "camera_summary", "incidents"]
+TABLES = ["camera_hourly", "city_hourly", "camera_summary", "camera_roads", "incidents"]
 
 # Each query counts problems, so it must return 0
 CHECKS = {
@@ -29,7 +29,7 @@ def main():
     output = Path("data/gold")
     output.mkdir(parents=True, exist_ok=True)
     with duckdb.connect() as connection:
-        connection.execute("INSTALL ducklake")
+        connection.execute("INSTALL ducklake; INSTALL spatial; LOAD spatial")
         connection.execute("ATTACH 'ducklake:lakehouse/catalog.ducklake' AS lake")
         connection.execute("USE lake")
         connection.execute("BEGIN")
