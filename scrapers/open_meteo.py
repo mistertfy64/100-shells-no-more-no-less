@@ -6,6 +6,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from camera_period import camera_period
+
 ENDPOINT = "https://archive-api.open-meteo.com/v1/archive"
 BANGKOK_TZ = "Asia/Bangkok"
 BANGKOK_POINTS = [(lat, lon) for lat in (13.7, 13.8) for lon in (100.4, 100.5, 100.6)]
@@ -24,11 +26,20 @@ def point(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2026, 8, 25))
-    parser.add_argument("--end-date", type=date.fromisoformat, default=date(2026, 8, 31))
+    parser.add_argument("--start-date", type=date.fromisoformat, help="Defaults to the camera period")
+    parser.add_argument("--end-date", type=date.fromisoformat, help="Defaults to the camera period")
     parser.add_argument("--point", type=point, action="append", help="Override the default points; repeat for more")
     parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/weather"))
     args = parser.parse_args()
+    if args.start_date and args.end_date:
+        first = datetime.combine(args.start_date, datetime.min.time())
+        last = datetime.combine(args.end_date, datetime.max.time())
+    elif args.start_date or args.end_date:
+        parser.error("Give both --start-date and --end-date, or neither")
+    else:
+        first, last = (datetime.fromisoformat(time).replace(minute=0, second=0) for time in camera_period())
+        last += timedelta(hours=1)  # Rainfall covers the preceding hour
+        args.start_date, args.end_date = first.date(), last.date()
     if args.start_date > args.end_date:
         parser.error("--start-date must be on or before --end-date")
 
@@ -63,8 +74,9 @@ def main():
         if location["utc_offset_seconds"] != 25_200 or hourly["time"] != expected_times:
             raise ValueError(f"Unexpected hourly coverage or UTC offset at location {location_id}")
         for timestamp, *values in zip(hourly["time"], *(hourly[key] for key in VARIABLES), strict=True):
-            rows.append([location_id, lat, lon, location["latitude"], location["longitude"],
-                         timestamp + "+07:00", *values])
+            if first <= datetime.fromisoformat(timestamp) <= last:
+                rows.append([location_id, lat, lon, location["latitude"], location["longitude"],
+                             timestamp + "+07:00", *values])
 
     args.raw_dir.mkdir(parents=True, exist_ok=True)
     stem = f"open-meteo-{args.start_date}_{args.end_date}"

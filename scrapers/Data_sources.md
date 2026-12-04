@@ -46,7 +46,7 @@ Run the commands from the repository root. The three collectors use public HTTP 
 - **API** — `GET https://archive-api.open-meteo.com/v1/archive` returns JSON for requested coordinates, dates, hourly variables, and timezone. The collector requests the Best Match model selection. [Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
 - **Collector** — `python scrapers/open_meteo.py`
 - **Files** — `data/raw/weather/open-meteo-2026-08-25_2026-08-31.csv` with matching `.response.json` and `.metadata.json` files.
-- **Coverage** — 1,008 rows across six weather grid locations in the CCTV study area, with one row per location per hour from August 25 through August 31, 2026 in Asia/Bangkok. Values are gridded estimates.
+- **Coverage** — 966 rows across six weather grid locations in the CCTV study area, with one row per location per hour from August 25, 06:00 through August 31, 22:00, 2026 in Asia/Bangkok. The range follows the camera timestamps in `data/raw/counts.csv` and `data/raw/detections.csv`. Values are gridded estimates.
 - **Attribution** — Weather data by Open-Meteo, CC BY 4.0. Free API access is for non-commercial use. [Open-Meteo terms](https://open-meteo.com/en/terms)
 
 | CSV column | Meaning |
