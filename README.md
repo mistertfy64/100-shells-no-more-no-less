@@ -2,7 +2,7 @@
 
 cctv
 
-## Build the bronze and silver tables
+## Build the bronze, silver and gold tables
 
 Works on Windows, macOS and Linux. Run the Windows commands in PowerShell.
 
@@ -52,7 +52,13 @@ Works on Windows, macOS and Linux. Run the Windows commands in PowerShell.
    ```
    Run this again whenever bronze changes. For most analysis, use `silver.observations_joined`, which has one row per camera image with its vehicle counts, road, weather and nearby incidents. [silver.sql](schemas/silver.sql) describes every table.
 
-Each silver build keeps the previous version, so `lakehouse/` grows by about 14 MB. To start fresh, delete `lakehouse/` and repeat steps 4 and 5.
+6. Build gold from silver:
+   ```sh
+   uv run scripts/build-gold.py
+   ```
+   Run this again whenever silver changes. It also saves each table as a CSV in `data/gold/` for the dashboard. `data.zip` includes those files, so you can work on the dashboard without doing steps 4 to 6. Read the top of [gold.sql](schemas/gold.sql) first: it explains which numbers can be compared.
+
+Each silver build keeps the previous version, so `lakehouse/` grows by about 14 MB. To start fresh, delete `lakehouse/` and repeat steps 4 to 6.
 
 ### Detect vehicles again
 
