@@ -1,0 +1,99 @@
+-- Gold layer: tables for the dashboard and analysis, rebuilt from silver by scripts/build-gold.py.
+--
+-- Cameras see different amounts of road, so their vehicle counts can't be compared directly. Use instead:
+--   traffic_index  vehicles compared with the same camera's daytime average. Shows when a camera is busy.
+--   vs_usual       vehicles compared with the same camera at the same hour on every day. Compares days.
+-- Both are 1 when normal, and 1.25 when 25% above normal. At night the model misses more vehicles, so
+-- traffic_index is too low from 18:00. Use vs_usual there.
+
+CREATE SCHEMA IF NOT EXISTS gold;
+
+-- One row per camera per hour. vehicles and each type are averages per image.
+-- Hours with fewer than 4 valid images are left out, so a missing row means no data rather than no traffic.
+CREATE OR REPLACE TABLE gold.camera_hourly AS
+WITH hours AS (
+    SELECT
+        camera_id,
+        date_trunc('hour', observed_at) AS hour_start,
+        count(total) AS images,
+        avg(total) AS vehicles,
+        avg(car) AS car,
+        avg(motorcycle) AS motorcycle,
+        avg(bus) AS bus,
+        avg(truck) AS truck,
+        any_value(rain_mm) AS rain_mm
+    FROM silver.observations_joined
+    GROUP BY ALL
+    HAVING count(total) >= 4
+)
+SELECT
+    camera_id,
+    hour_start,
+    hour(hour_start) AS hour_of_day,
+    isodow(hour_start) >= 6 AS is_weekend,
+    hour(hour_start) >= 18 AS is_night,
+    * EXCLUDE (camera_id, hour_start),
+    vehicles / avg(vehicles) FILTER (hour(hour_start) < 18) OVER (PARTITION BY camera_id) AS traffic_index,
+    vehicles / nullif(avg(vehicles) OVER (PARTITION BY camera_id, hour(hour_start)), 0) AS vs_usual
+FROM hours;
+
+-- One row per hour, averaged over all cameras with data
+CREATE OR REPLACE TABLE gold.city_hourly AS
+SELECT
+    hour_start,
+    hour_of_day,
+    is_weekend,
+    is_night,
+    count(*) AS cameras,
+    avg(traffic_index) AS traffic_index,
+    avg(vs_usual) AS vs_usual,
+    avg(rain_mm) AS rain_mm
+FROM gold.camera_hourly
+GROUP BY ALL;
+
+-- One row per camera. busiest_hour is on weekdays before 18:00.
+-- weekend_change compares the same hours, so -0.2 means 20% fewer vehicles at weekends.
+CREATE OR REPLACE TABLE gold.camera_summary AS
+WITH by_hour AS (
+    SELECT
+        camera_id,
+        hour_of_day,
+        avg(vehicles) FILTER (NOT is_weekend) AS weekday,
+        avg(vehicles) FILTER (is_weekend) AS weekend
+    FROM gold.camera_hourly
+    GROUP BY ALL
+),
+patterns AS (
+    SELECT
+        camera_id,
+        arg_max(hour_of_day, weekday) FILTER (hour_of_day < 18) AS busiest_hour,
+        sum(weekend) / sum(weekday) - 1 AS weekend_change
+    FROM by_hour
+    WHERE weekday IS NOT NULL AND weekend IS NOT NULL
+    GROUP BY camera_id
+),
+averages AS (
+    SELECT
+        camera_id,
+        avg(vehicles) FILTER (NOT is_night) AS daytime_vehicles,
+        sum(car) / sum(vehicles) AS car_share,
+        sum(motorcycle) / sum(vehicles) AS motorcycle_share,
+        sum(bus) / sum(vehicles) AS bus_share,
+        sum(truck) / sum(vehicles) AS truck_share
+    FROM gold.camera_hourly
+    GROUP BY camera_id
+)
+SELECT
+    camera_id,
+    location,
+    c.latitude,
+    c.longitude,
+    road_name,
+    road_class,
+    averages.* EXCLUDE (camera_id),
+    busiest_hour,
+    weekend_change
+FROM silver.cameras AS c
+LEFT JOIN silver.roads USING (road_id)
+LEFT JOIN averages USING (camera_id)
+LEFT JOIN patterns USING (camera_id);
