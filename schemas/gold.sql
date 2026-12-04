@@ -7,7 +7,7 @@
 -- traffic_index is too low from 18:00. Use vs_usual there.
 --
 -- To compare places, use queued: the vehicles in an image that have at least two others close by, measured in
--- vehicle lengths. Under 3 is a clear road, and 8 or more is a crowded one, which can also be a red light.
+-- vehicle lengths. Under 6 is a clear road, and 15 or more is a crowded one, which can also be a red light.
 --
 -- rain_mm is measured at the rain station nearest the camera. Rain on the lens hides vehicles from the model, so
 -- leave out hours with rain when comparing days. Don't use it to show how rain affects traffic.

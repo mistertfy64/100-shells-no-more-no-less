@@ -8,9 +8,10 @@ DAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหั�
 HOURS = range(6, 18)
 GREEN, YELLOW, RED = "#1f9d55", "#f5b920", "#d7263d"
 CLEAR, MEDIUM, CROWDED = "โล่ง", "ปานกลาง", "แน่น"
+CROWDED_FROM = 15  # queued vehicles
 WEEKDAY, WEEKEND = "วันธรรมดา", "เสาร์-อาทิตย์"
 GROUPS = {
-    "Steady": ("รถพอ ๆ กันทั้งวัน", BLUE),
+    "Morning peak": ("รถเยอะช่วงเช้า", BLUE),
     "Evening peak": ("รถเยอะช่วงเย็น", ORANGE),
     "Morning and afternoon peaks": ("รถเยอะช่วงเช้าและบ่าย", GREEN),
 }
@@ -35,7 +36,7 @@ def day_name(day):
 
 
 def find_level(queued):
-    return CLEAR if queued < 3 else MEDIUM if queued < 8 else CROWDED
+    return CLEAR if queued < 6 else MEDIUM if queued < CROWDED_FROM else CROWDED
 
 
 def load_hours():

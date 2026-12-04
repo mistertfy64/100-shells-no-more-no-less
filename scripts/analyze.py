@@ -27,7 +27,7 @@ from matplotlib.ticker import MultipleLocator
 
 OUTPUT = Path("data/analysis")
 GROUPS = 3
-GROUP_COLORS = {"Steady": "#257de0", "Evening peak": "#f47230", "Morning and afternoon peaks": "#00b894"}
+GROUP_COLORS = {"Morning peak": "#257de0", "Evening peak": "#f47230", "Morning and afternoon peaks": "#00b894"}
 INK, MUTED, GRID = "#191919", "#666666", "#e7e7e7"
 
 plt.rcParams.update({
@@ -88,7 +88,7 @@ def group_cameras(hours, cameras):
     two_peaks = centers[7].idxmax()
     evening = centers[17].drop(two_peaks).idxmax()
     names = {two_peaks: "Morning and afternoon peaks", evening: "Evening peak"}
-    group = pd.Series(model.labels_, index=shape.index, name="group").map(names).fillna("Steady")
+    group = pd.Series(model.labels_, index=shape.index, name="group").map(names).fillna("Morning peak")
 
     save(cameras.merge(group, on="camera_id")[["camera_id", "location", "latitude", "longitude", "road_name", "group"]],
          "camera_groups")

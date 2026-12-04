@@ -9,7 +9,7 @@
 
 CREATE SCHEMA IF NOT EXISTS bronze;
 
--- data/yolo_new/counts.csv: one row per camera image
+-- data/rfdetr/counts.csv: one row per camera image
 CREATE TABLE IF NOT EXISTS bronze.camera_counts_raw (
     camera            VARCHAR,
     file              VARCHAR,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS bronze.camera_counts_raw (
     ingested_at       TIMESTAMPTZ NOT NULL
 );
 
--- data/yolo_new/detections.csv: one row per vehicle detected in an image
+-- data/rfdetr/detections.csv: one row per vehicle detected in an image
 CREATE TABLE IF NOT EXISTS bronze.camera_detections_raw (
     camera            VARCHAR,
     file              VARCHAR,

@@ -1,7 +1,7 @@
 import csv
 from pathlib import Path
 
-CAMERA_FILES = (Path("data/yolo_new/counts.csv"), Path("data/yolo_new/detections.csv"))
+CAMERA_FILES = (Path("data/rfdetr/counts.csv"), Path("data/rfdetr/detections.csv"))
 
 
 def camera_period():

@@ -40,7 +40,7 @@ chart.altair_chart(hour_lines(weekdays, "change", {WEEKDAY: BLUE}).properties(he
 
 chart = insight(
     f"เช้าวันเสาร์-อาทิตย์รถน้อยลง {-weekend_at_7:.0%}",
-    "ตอน 07:00 น. รถน้อยกว่าวันธรรมดามาก แต่ช่วง 11:00–13:59 น. แทบไม่ต่างกัน  \n"
+    "ตอน 07:00 น. รถน้อยกว่าวันธรรมดามาก แต่ช่วง 11:00–12:59 น. แทบไม่ต่างกัน  \n"
     "ไม่มีข้อมูลหลัง 15:00 น. เพราะฝนตกทั้งสองวัน",
 )
 table = weekend.rename(columns={"weekday": WEEKDAY, "weekend": WEEKEND}).melt(

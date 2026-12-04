@@ -1,7 +1,7 @@
 import altair as alt
 import streamlit as st
 from common import (
-    BLUE, CLEAR, CROWDED, GREEN, HOURS, MEDIUM, ORANGE, RED, WEEKDAY, WEEKEND, YELLOW,
+    BLUE, CLEAR, CROWDED, CROWDED_FROM, GREEN, HOURS, MEDIUM, ORANGE, RED, WEEKDAY, WEEKEND, YELLOW,
     day_name, find_level, hour_lines, incident_roads, load, load_hours, ranking,
 )
 
@@ -30,7 +30,7 @@ traffic = hours.groupby(["is_weekend", "hour_of_day"]).agg(index=("traffic_index
 traffic = traffic[traffic.cameras >= 0.75 * hours.camera_id.nunique()]
 traffic["change"] = traffic["index"] - 1
 traffic["series"] = traffic.is_weekend.map({False: WEEKDAY, True: WEEKEND})
-hours["crowded"] = hours.queued >= 8
+hours["crowded"] = hours.queued >= CROWDED_FROM
 
 busiest, crowded, reported = st.columns(3)
 if len(traffic):

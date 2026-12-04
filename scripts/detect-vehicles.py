@@ -1,6 +1,6 @@
 # /// script
-# requires-python = ">=3.12"
-# dependencies = ["ultralytics==8.4.226", "torch==2.8.0", "torchvision==0.23.0"]
+# requires-python = ">=3.12,<3.13"
+# dependencies = ["rfdetr==1.13.0", "torch==2.8.0", "torchvision==0.23.0"]
 #
 # [[tool.uv.index]]
 # name = "pytorch-cuda"
@@ -15,8 +15,8 @@
 Detects the vehicles in every camera image, and writes counts.csv and detections.csv
 
 Run from the repository root. Each camera is saved when it finishes, so running
-this again continues from the first unfinished camera. To start over, or to use
-another model, choose a new --output-dir.
+this again continues from the first unfinished camera. To start over, choose a
+new --output-dir.
 """
 
 import argparse
@@ -25,11 +25,16 @@ import re
 import time
 from pathlib import Path
 
-import cv2
-import numpy
-from ultralytics import YOLO
+import torch
+from PIL import Image
+from rfdetr import RFDETRLarge
+from torchvision.ops import nms
 
-VEHICLES = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
+VEHICLES = {3: "car", 4: "motorcycle", 6: "bus", 8: "truck"}
+# The lowest confidence that counts as a vehicle. Higher values miss many distant vehicles.
+CONFIDENCE = 0.25
+# Two boxes that overlap more than this are the same vehicle
+OVERLAP = 0.5
 COUNT_COLUMNS = ["camera", "file", "date", "time", *VEHICLES.values(), "total"]
 DETECTION_COLUMNS = ["camera", "file", "date", "time", "class_name", "confidence", "x1", "y1", "x2", "y2"]
 
@@ -40,18 +45,19 @@ def detect(model, path):
         r"_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)$", path.stem).groups()
     key = [path.parent.name, path.name, f"{year}-{month}-{day}", f"{hour}:{minute}:{second}"]
 
-    # OpenCV can't open paths with Thai text on Windows, so decode the bytes instead
-    data = numpy.fromfile(path, numpy.uint8)
-    image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
-    if image is None:
+    try:
+        image = Image.open(path).convert("RGB")
+    except OSError:
         print(f"Unreadable, counted as 0 vehicles: {path.name}", flush=True)
         return key + [0] * 5, []
 
-    boxes = model.predict(image, imgsz=640, conf=0.25, classes=list(VEHICLES), verbose=False)[0].boxes
-    names = [VEHICLES[int(number)] for number in boxes.cls]
+    found = model.predict(image, threshold=CONFIDENCE)
+    found = found[[int(number) in VEHICLES for number in found.class_id]]
+    found = found[nms(torch.tensor(found.xyxy), torch.tensor(found.confidence), OVERLAP).numpy()]
+    names = [VEHICLES[int(number)] for number in found.class_id]
     detections = [
         key + [name, round(confidence, 3), *(round(corner, 1) for corner in corners)]
-        for name, confidence, corners in zip(names, boxes.conf.tolist(), boxes.xyxy.tolist())
+        for name, confidence, corners in zip(names, found.confidence.tolist(), found.xyxy.tolist())
     ]
     return key + [names.count(name) for name in VEHICLES.values()] + [len(names)], detections
 
@@ -76,8 +82,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--images", type=Path, default=Path("data/raw/initial/100_cameras/cctv_images"),
                         help="folder with one subfolder of images per camera")
-    parser.add_argument("--output-dir", type=Path, default=Path("data/yolo_new"))
-    parser.add_argument("--model", default="yolo26x.pt")
+    parser.add_argument("--output-dir", type=Path, default=Path("data/rfdetr"))
     args = parser.parse_args()
 
     cameras = sorted((path for path in args.images.iterdir() if path.is_dir()), key=lambda path: int(path.name))
@@ -86,7 +91,7 @@ def main():
     count_parts = [parts / f"{camera.name}-counts.csv" for camera in cameras]
     detection_parts = [parts / f"{camera.name}-detections.csv" for camera in cameras]
 
-    model = YOLO(args.model)
+    model = RFDETRLarge()
     for number, camera in enumerate(cameras):
         if count_parts[number].exists():
             continue

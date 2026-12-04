@@ -7,7 +7,7 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 from common import (
-    BLUE, CLEAR, CROWDED, GREEN, HOURS, MEDIUM, ORANGE, RED, WEEKDAY, WEEKEND, YELLOW,
+    BLUE, CLEAR, CROWDED, CROWDED_FROM, GREEN, HOURS, MEDIUM, ORANGE, RED, WEEKDAY, WEEKEND, YELLOW,
     bangkok_map, day_name, find_level, hour_lines, incident_roads, load, load_hours, ranking, rgb,
 )
 
@@ -91,7 +91,7 @@ def show_place(name, cameras, hours):
     st.markdown("**จำนวนรถที่อยู่ชิดกันในภาพ**")
     lines = hour_lines(table, "queued", {WEEKDAY: BLUE, WEEKEND: ORANGE}, number=".0f")
     st.altair_chart(lines.properties(height=260))
-    st.caption("ต่ำกว่า 3 คันคือโล่ง 8 คันขึ้นไปคือแน่น ไม่รวมชั่วโมงที่ฝนตก กดที่ว่างบนแผนที่เพื่อยกเลิกการเลือก")
+    st.caption(f"ต่ำกว่า 6 คันคือโล่ง {CROWDED_FROM} คันขึ้นไปคือแน่น ไม่รวมชั่วโมงที่ฝนตก กดที่ว่างบนแผนที่เพื่อยกเลิกการเลือก")
 
 
 def choose_time(chart):
@@ -106,7 +106,7 @@ def show_city(places, hours, day, hour):
     crowded = places[places.level == CROWDED].sort_values("queued", ascending=False)
     st.subheader(f"ถนนแน่น {len(crowded)} จุด จาก {places.queued.count()} จุด")
 
-    crowded_cameras = (hours.queued >= 8).where(hours.rain_mm == 0).astype(float)
+    crowded_cameras = (hours.queued >= CROWDED_FROM).where(hours.rain_mm == 0).astype(float)
     table = crowded_cameras.groupby([hours.hour_start.dt.date.rename("day"), hours.hour_of_day]).agg(["mean", "count"])
     days = table.index.unique("day")
     table = table.reindex(pd.MultiIndex.from_product([days, HOURS], names=["day", "hour_of_day"])).reset_index()
@@ -168,7 +168,7 @@ if mode == NOW:
 elif mode == WEEK:
     weekdays = hours[~hours.is_weekend & (hours.rain_mm == 0)]
     by_hour = weekdays.groupby(["name", "hour_start"]).queued.mean()
-    places["share"] = (by_hour >= 8).groupby("name").mean()
+    places["share"] = (by_hour >= CROWDED_FROM).groupby("name").mean()
     places["level"] = [RARELY if share < 0.1 else SOMETIMES if share < 0.5 else OFTEN for share in places.share]
     places["status"] = places.share.map("แน่น {:.0%} ของเวลา".format)
 places = places.reset_index()
