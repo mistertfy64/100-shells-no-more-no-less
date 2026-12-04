@@ -17,6 +17,9 @@ import duckdb
 SOURCES = {
     "camera_counts_raw": "yolo_new/counts.csv",
     "camera_detections_raw": "yolo_new/detections.csv",
+    "camera_info_raw": "raw/cctv_info.csv",
+    "image_quality_raw": "raw/image_quality_cleaned.csv",
+    "image_hashes_raw": "raw/image_hashes.csv",
     "longdo_events_raw": "raw/longdo/events-*.full.csv",
     "osm_roads_raw": "raw/osm/roads.csv",
     "open_meteo_hourly_raw": "raw/weather/open-meteo-*.csv",

@@ -44,6 +44,56 @@ CREATE TABLE IF NOT EXISTS bronze.camera_detections_raw (
     ingested_at       TIMESTAMPTZ NOT NULL
 );
 
+-- data/raw/cctv_info.csv: one row per camera
+CREATE TABLE IF NOT EXISTS bronze.camera_info_raw (
+    camera_id          VARCHAR,
+    location           VARCHAR,
+    location_detail    VARCHAR,
+    location_en        VARCHAR,
+    location_detail_en VARCHAR,
+    latitude           VARCHAR,
+    longitude          VARCHAR,
+    ip_address         VARCHAR,
+    image_count        VARCHAR,
+    source_file        VARCHAR NOT NULL,
+    source_row_number  INTEGER NOT NULL,
+    file_sha256        VARCHAR NOT NULL,
+    ingested_at        TIMESTAMPTZ NOT NULL
+);
+
+-- data/raw/image_quality_cleaned.csv: one row per camera image
+CREATE TABLE IF NOT EXISTS bronze.image_quality_raw (
+    camera_id         VARCHAR,
+    filename          VARCHAR,
+    valid             VARCHAR,
+    width             VARCHAR,
+    height            VARCHAR,
+    pixels            VARCHAR,
+    sharpness         VARCHAR,
+    brightness        VARCHAR,
+    dark_pixels_pct   VARCHAR,
+    bright_pixels_pct VARCHAR,
+    contrast          VARCHAR,
+    entropy           VARCHAR,
+    noise_estimate    VARCHAR,
+    suspicious        VARCHAR,
+    source_file       VARCHAR NOT NULL,
+    source_row_number INTEGER NOT NULL,
+    file_sha256       VARCHAR NOT NULL,
+    ingested_at       TIMESTAMPTZ NOT NULL
+);
+
+-- data/raw/image_hashes.csv: one row per camera image
+CREATE TABLE IF NOT EXISTS bronze.image_hashes_raw (
+    camera_id         VARCHAR,
+    filename          VARCHAR,
+    pixels_md5        VARCHAR,
+    source_file       VARCHAR NOT NULL,
+    source_row_number INTEGER NOT NULL,
+    file_sha256       VARCHAR NOT NULL,
+    ingested_at       TIMESTAMPTZ NOT NULL
+);
+
 -- data/raw/longdo/events-*.full.csv: one row per traffic incident
 CREATE TABLE IF NOT EXISTS bronze.longdo_events_raw (
     eid               VARCHAR,
