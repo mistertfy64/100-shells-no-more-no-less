@@ -24,28 +24,21 @@ cctv
 
 For the dashboard, you can stop here: the tables are in `data/gold/` and `data/analysis/`. [gold.sql](schemas/gold.sql) explains the columns.
 
-## Rebuild the tables
-
-Run these in order:
+## Run everything
 
 ```sh
-uv run scripts/load-bronze.py
-uv run scripts/build-silver.py
-uv run scripts/build-gold.py
-uv run scripts/analyze.py
+uv run scripts/run-pipeline.py
 ```
 
-## Collect the data again
+This collects the external data if it's missing, builds the bronze, silver and gold tables, and runs the analysis. Add:
 
-Not needed if you have `data.zip`. Vehicle detection needs the CCTV images and an NVIDIA GPU.
+- `--refresh` to download the external data again, which takes about 15 minutes
+- `--images path/to/cctv_images` to detect the vehicles again, which needs an NVIDIA GPU and takes over an hour
+
+To see the runs in a browser, start Prefect and open http://127.0.0.1:4200:
 
 ```sh
-uv run scripts/detect-vehicles.py --images path/to/cctv_images
-uv run scripts/hash-images.py --images path/to/cctv_images
-uv run --no-project scrapers/longdo.py --full
-uv run --no-project scrapers/osm.py
-uv run --no-project scrapers/open_meteo.py
-uv run scrapers/bma_rain.py
+uvx prefect server start
 ```
 
 [Data_sources.md](scrapers/Data_sources.md) describes the scraped data.
