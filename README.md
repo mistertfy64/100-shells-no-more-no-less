@@ -2,7 +2,7 @@
 
 cctv
 
-## Build the bronze tables
+## Build the bronze and silver tables
 
 Works on Windows, macOS and Linux. Run the Windows commands in PowerShell.
 
@@ -29,23 +29,43 @@ Works on Windows, macOS and Linux. Run the Windows commands in PowerShell.
    uv run --no-project python -m zipfile -e ../data.zip .
    ```
 
-4. Load the data:
+4. Load the data into bronze:
    ```sh
    uv run scripts/load-bronze.py
    ```
    The first run prints:
    ```text
    camera_counts_raw: loaded 61319 rows from counts.csv
-   camera_detections_raw: loaded 266140 rows from detections.csv
+   camera_detections_raw: loaded 518623 rows from detections.csv
+   camera_info_raw: loaded 100 rows from cctv_info.csv
+   image_quality_raw: loaded 61319 rows from image_quality_cleaned.csv
+   image_hashes_raw: loaded 61319 rows from image_hashes.csv
    longdo_events_raw: loaded 900 rows from events-2026.full.csv
    osm_roads_raw: loaded 235289 rows from roads.csv
    open_meteo_hourly_raw: loaded 966 rows from open-meteo-2026-08-25_2026-08-31.csv
    ```
    The tables are saved in `lakehouse/`. Running it again skips files that are already loaded.
 
+5. Build silver from bronze:
+   ```sh
+   uv run scripts/build-silver.py
+   ```
+   Run this again whenever bronze changes. For most analysis, use `silver.observations_joined`, which has one row per camera image with its vehicle counts, road, weather and nearby incidents. [silver.sql](schemas/silver.sql) describes every table.
+
+Each silver build keeps the previous version, so `lakehouse/` grows by about 14 MB. To start fresh, delete `lakehouse/` and repeat steps 4 and 5.
+
+### Detect vehicles again
+
+Optional, since `data.zip` already includes the results. It needs the CCTV images, and about 1 hour 10 minutes on a laptop with an NVIDIA GPU. If it stops, run it again to continue.
+
+```sh
+uv run scripts/detect-vehicles.py --images path/to/cctv_images
+uv run scripts/hash-images.py --images path/to/cctv_images
+```
+
 ### Download the external data again
 
-Optional, since `data.zip` already includes it. `counts.csv` and `detections.csv` must be in `data/raw` first. The last command takes about 15 minutes.
+Optional, since `data.zip` already includes it. `counts.csv` and `detections.csv` must be in `data/yolo_new` first. The last command takes about 15 minutes.
 
 ```sh
 uv run --no-project scrapers/longdo.py --full
