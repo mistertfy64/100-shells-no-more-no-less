@@ -27,7 +27,11 @@ TRACKING_COLUMNS = 4
 def load(connection, table, path):
     with path.open("rb") as file:
         sha256 = hashlib.file_digest(file, "sha256").hexdigest()
-    if connection.execute(f"SELECT 1 FROM bronze.{table} WHERE file_sha256 = ? LIMIT 1", [sha256]).fetchone():
+    latest = connection.execute(
+        f"SELECT file_sha256 FROM bronze.{table} WHERE source_file = ? ORDER BY ingested_at DESC LIMIT 1",
+        [path.name],
+    ).fetchone()
+    if latest == (sha256,):
         print(f"{table}: skipped {path.name}, already loaded")
         return
 
