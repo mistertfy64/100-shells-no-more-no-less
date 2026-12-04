@@ -22,10 +22,10 @@ Run the commands from the repository root. The three collectors use public HTTP 
 
 ## OpenStreetMap roads
 
-- **API** — `GET https://ovp.dresel.systems/api-as/interpreter` with Overpass QL in the `data` parameter. It returns JSON, which the collector parses in memory and exports as CSV. [Overpass QL reference](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL)
+- **API** — `GET https://overpass-api.de/api/interpreter` with Overpass QL in the `data` parameter. It returns JSON, which the collector parses in memory and exports as CSV. [Overpass QL reference](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL)
 - **Collector** — `python scrapers/osm.py`
 - **File** — `data/raw/osm/roads.csv`
-- **Coverage** — 237,209 unique OSM ways selected using [Bangkok’s administrative boundary](https://www.openstreetmap.org/relation/92277). One row represents an OSM way. The export includes all selected `highway` classes, including paths and footways. Missing tags are blank. The current map snapshot may differ from conditions during the August CCTV capture week.
+- **Coverage** — 235,289 unique OSM ways selected using [Bangkok’s administrative boundary](https://www.openstreetmap.org/relation/92277). One row represents an OSM way. The export includes all selected `highway` classes, including paths and footways. Missing tags are blank. The map snapshot is from the last camera date, August 31, 2026 (00:00 UTC). A full run takes about 15 minutes.
 - **Attribution** — © OpenStreetMap contributors, Open Database License (ODbL). [OSM copyright and licensing](https://www.openstreetmap.org/copyright)
 
 | CSV column | Meaning |
