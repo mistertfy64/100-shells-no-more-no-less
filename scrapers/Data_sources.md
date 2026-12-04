@@ -1,6 +1,6 @@
 # External data sources
 
-Run the commands from the repository root. The three collectors use public HTTP endpoints. Paths below are relative to the repository root.
+Run the commands from the repository root. The four collectors use public HTTP endpoints. Paths below are relative to the repository root.
 
 ## Longdo Traffic historical incidents
 
@@ -41,7 +41,25 @@ Run the commands from the repository root. The three collectors use public HTTP 
 | `bridge`, `tunnel`, `layer` | Structure and relative vertical ordering tags. |
 | `geometry_wkt` | WGS 84 line geometry in WKT with longitude first. |
 
+## Bangkok rain stations
+
+- **Source** — the Drainage Department of the Bangkok Metropolitan Administration publishes a PDF report per day, with the hourly rainfall at every station. Station locations come from the map on the front page. [Rain stations](https://weather.bangkok.go.th/rain/)
+- **Collector** — `uv run scrapers/bma_rain.py`
+- **Files** — `data/raw/bma_rain/bma-rain-2026-08-25_2026-08-31.csv` and the daily PDF reports.
+- **Coverage** — 18,400 rows from 115 stations, with one row per station per hour from August 25, 06:00 through August 31, 21:00, 2026. About 10 more stations are left out, because the report cuts their names short and they can't be told apart. A blank cell in the report means no rain or no reading, and is saved as 0.
+- **Attribution** — Drainage Department, Bangkok Metropolitan Administration. Reuse terms are unverified.
+
+| CSV column | Meaning |
+| --- | --- |
+| `station_code`, `station_name` | Station identifier and English name. |
+| `latitude`, `longitude` | Station location in decimal degrees. |
+| `hour_start` | Start of the hour in Bangkok time. |
+| `rain_mm` | Rainfall in millimetres in the hour from `hour_start`. |
+
 ## Open-Meteo historical weather
+
+Only used for temperature, humidity and cloud cover. Its rainfall often disagrees with the camera images and the rain stations.
+
 
 - **API** — `GET https://archive-api.open-meteo.com/v1/archive` returns JSON for requested coordinates, dates, hourly variables, and timezone. The collector requests the Best Match model selection. [Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
 - **Collector** — `python scrapers/open_meteo.py`
