@@ -2,7 +2,7 @@ import altair as alt
 import streamlit as st
 from common import (
     BLUE, CLEAR, CROWDED, CROWDED_FROM, GREEN, HOURS, MEDIUM, ORANGE, RED, WEEKDAY, WEEKEND, YELLOW,
-    day_name, find_level, hour_lines, incident_roads, load, load_hours, ranking,
+    background, day_name, find_level, hour_lines, incident_roads, load, load_hours, ranking,
 )
 
 cameras, hours = load_hours()
@@ -58,7 +58,7 @@ cells = hours[hours.name.isin(top)].groupby(["name", "hour_of_day"]).queued.mean
 cells["level"] = cells.queued.map(find_level)
 cells["time"] = cells.hour_of_day.map("{:02}:00".format)
 st.altair_chart(
-    alt.Chart(cells).mark_rect(stroke="white", strokeWidth=2).encode(
+    alt.Chart(cells).mark_rect(stroke=background(), strokeWidth=2).encode(
         x=alt.X("time:O", title=None, scale=alt.Scale(domain=[f"{hour:02}:00" for hour in HOURS]), axis=alt.Axis(labelAngle=0)),
         y=alt.Y("name:O", title=None, scale=alt.Scale(domain=list(top)), axis=alt.Axis(labelLimit=260)),
         color=alt.Color("level:N", title=None, legend=alt.Legend(orient="top"),

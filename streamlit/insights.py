@@ -1,7 +1,7 @@
 import altair as alt
 import pydeck as pdk
 import streamlit as st
-from common import BLUE, GROUPS, ORANGE, WEEKDAY, WEEKEND, bangkok_map, camera_name, hour_axis, hour_lines, load, rgb
+from common import BLUE, GROUPS, ORANGE, WEEKDAY, WEEKEND, background, bangkok_map, camera_name, hour_axis, hour_lines, load, rgb
 
 GROUP_COLORS = dict(GROUPS.values())
 
@@ -67,7 +67,7 @@ points = cameras[["longitude", "latitude"]].assign(
 chart.pydeck_chart(
     bangkok_map(
         [pdk.Layer("ScatterplotLayer", points, pickable=True, stroked=True, get_position=["longitude", "latitude"],
-                   get_fill_color="color", get_line_color=[255, 255, 255], get_radius=7, radius_units="'pixels'",
+                   get_fill_color="color", get_line_color=rgb(background()), get_radius=7, radius_units="'pixels'",
                    get_line_width=1.5, line_width_units="'pixels'")],
         zoom=10.5,
     ),

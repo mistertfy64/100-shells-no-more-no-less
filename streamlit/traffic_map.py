@@ -1,5 +1,6 @@
 import json
 import math
+import time
 from urllib.parse import quote
 
 import altair as alt
@@ -8,7 +9,7 @@ import pydeck as pdk
 import streamlit as st
 from common import (
     BLUE, CLEAR, CROWDED, CROWDED_FROM, GREEN, HOURS, MEDIUM, ORANGE, RED, WEEKDAY, WEEKEND, YELLOW,
-    bangkok_map, day_name, find_level, hour_lines, incident_roads, load, load_hours, ranking, rgb,
+    background, bangkok_map, day_name, find_level, hour_lines, incident_roads, ink, is_dark, load, load_hours, ranking, rgb,
 )
 
 RAIN, NO_DATA = "ฝนตก", "ไม่มีภาพ"
@@ -23,6 +24,11 @@ WARNING = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">'
     '<path d="M12 2 23 21H1z" fill="#191919" stroke="#fff" stroke-width="1.5"/>'
     '<path d="M11 9h2v6h-2zM11 16.5h2v2h-2z" fill="#fff"/></svg>'
+)
+DROP = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">'
+    '<path d="M12 2C9 7 5 10.5 5 14.5a7 7 0 0 0 14 0C19 10.5 15 7 12 2z" fill="#4aa3ec" stroke="#fff" stroke-width="1.5"/>'
+    '<path d="M9 15a3 3 0 0 0 3 3" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>'
 )
 
 
@@ -43,7 +49,7 @@ def road_layers(places, selected):
     # Invisible and wide, so the roads are easy to click
     click = pdk.Layer("PathLayer", roads[["name", "status", "path"]], id="places", pickable=True, opacity=0, get_path="path",
                       get_width=20, width_units="'pixels'")
-    return [draw(roads[roads.name == selected], "selected", [25, 25, 25], "width + 5"), draw(roads, "roads", "color", "width"), click]
+    return [draw(roads[roads.name == selected], "selected", ink(), "width + 5"), draw(roads, "roads", "color", "width"), click]
 
 
 def camera_layers():
@@ -56,9 +62,9 @@ def camera_layers():
         for x, y, facing in zip(cones.longitude, cones.latitude, cones.facing)
     ]})
     return [
-        pdk.Layer("PolygonLayer", cones, id="cones", get_polygon="cone", get_fill_color=[25, 25, 25, 90], stroked=False),
+        pdk.Layer("PolygonLayer", cones, id="cones", get_polygon="cone", get_fill_color=[*ink(), 90], stroked=False),
         pdk.Layer("ScatterplotLayer", cameras[["longitude", "latitude"]], id="cameras", get_position=["longitude", "latitude"],
-                  get_fill_color=[25, 25, 25], get_radius=3, radius_units="'pixels'"),
+                  get_fill_color=ink(), get_radius=3, radius_units="'pixels'"),
     ]
 
 
@@ -70,6 +76,18 @@ def incident_layer(incidents):
     table["status"] = incidents.started_at.dt.strftime("แจ้งเวลา %H:%M น.")
     return pdk.Layer("IconLayer", table, id="incidents", pickable=True, get_position=["longitude", "latitude"],
                      get_icon="icon", get_size=20)
+
+
+def rain_layer(rainy):
+    """Draws a small drop above each place where it rained in the hour, so the road's color still shows."""
+    table = rainy.merge(cameras[["camera_id", "longitude", "latitude"]]).groupby("name").agg(
+        longitude=("longitude", "mean"), latitude=("latitude", "mean"), rain_mm=("rain_mm", "max")).reset_index()
+    # The bottom of the drop sits on the place
+    icon = {"url": f"data:image/svg+xml;charset=utf-8,{quote(DROP)}", "width": 48, "height": 48, "anchorY": 52}
+    table["icon"] = [icon] * len(table)
+    table["status"] = table.rain_mm.map("ฝนตก {:.1f} มม. กล้องอาจนับรถได้น้อยกว่าจริง".format)
+    return pdk.Layer("IconLayer", table[["name", "status", "icon", "longitude", "latitude"]], id="rain", pickable=True,
+                     get_position=["longitude", "latitude"], get_icon="icon", get_size=15)
 
 
 def legend(levels, extra=""):
@@ -100,6 +118,8 @@ def choose_time(chart):
     if cell:
         st.session_state.day = pd.Timestamp(cell[0]["date"]).date()
         st.session_state.hour = int(cell[0]["hour_of_day"])
+        # A new key clears the click, so the same cell can be clicked again later
+        st.session_state.clicks = st.session_state.get("clicks", 0) + 1
 
 
 def show_city(places, hours, day, hour):
@@ -128,91 +148,141 @@ def show_city(places, hours, day, hour):
         y=alt.Y("day:O", title=None, scale=alt.Scale(domain=[day_name(day) for day in days])),
         color=alt.condition("datum.rain", alt.value(LEVELS[RAIN][0]), alt.Color("mean:Q", scale=colors, legend=None)),
         fillOpacity=alt.condition("datum.missing", alt.value(0), alt.value(1)),
-        stroke=alt.condition("datum.chosen", alt.value("#191919"), alt.value("white")),
+        stroke=alt.condition("datum.chosen", alt.value("rgb({}, {}, {})".format(*ink())), alt.value(background())),
         tooltip=[alt.Tooltip("day:O", title="วัน"), alt.Tooltip("time:O", title="เวลา"),
                  alt.Tooltip("label:N", title="กล้องที่ถนนแน่น")],
     ).add_params(alt.selection_point("cell", fields=["date", "hour_of_day"]))
     st.markdown("**ช่วงไหนถนนแน่นหลายจุด**")
-    # A new key for each time clears the last click, so the same cell can be clicked again later
-    chart = f"times-{day}-{hour}"
+    # The key stays the same while playing, so the chart only moves the outline
+    chart = f"times-{st.session_state.get('clicks', 0)}"
     st.altair_chart(cells.properties(height=260), key=chart, on_select=lambda: choose_time(chart))
     st.caption("กดที่ช่องเพื่อดูช่วงเวลานั้นบนแผนที่ ยิ่งแดงยิ่งแน่นหลายจุด สีฟ้าคือฝนตก ช่องว่างคือไม่มีภาพ")
     st.markdown("แน่นที่สุด: " + (", ".join(f"**{name}**" for name in crowded.name[:3]) or "ไม่มี"))
     st.info("กดที่เส้นบนแผนที่เพื่อดูรายละเอียด", icon=":material/touch_app:")
 
 
+def play_or_pause():
+    """Starts or stops moving the map one hour at a time. It starts again from the morning at the end of the day."""
+    st.session_state.playing = not st.session_state.get("playing", False)
+    if st.session_state.playing and st.session_state.hour == HOURS[-1]:
+        st.session_state.hour = HOURS[0]
+
+
+def remember_choices(days):
+    """The map's mode, day and hour are kept in the address, so they stay after the page reloads, like on a theme change."""
+    saved = st.query_params
+    if "mode" not in st.session_state and saved.get("mode") in ADDRESS.values():
+        st.session_state.mode = {code: mode for mode, code in ADDRESS.items()}[saved["mode"]]
+    if "day" not in st.session_state and saved.get("day") in map(str, days):
+        st.session_state.day = pd.Timestamp(saved["day"]).date()
+    if "hour" not in st.session_state and saved.get("hour", "").isdigit() and int(saved["hour"]) in HOURS:
+        st.session_state.hour = int(saved["hour"])
+    st.session_state.setdefault("mode", NOW)
+
+
+@st.fragment
+def show_map(mode, show_cameras):
+    """Everything under the mode. Only this part runs again when the time changes, so the rest of the page stays still."""
+    places = pd.DataFrame(index=sorted(cameras.name.unique())).rename_axis("name")
+    if mode == NOW:
+        day_column, hour_column = st.columns([3, 2], gap="large", vertical_alignment="bottom")
+        # Streamlit forgets a widget's value while it is not shown, so the last day and hour are kept apart too
+        st.session_state.setdefault("day", st.session_state.get("last_day", days[0]))
+        st.session_state.setdefault("hour", st.session_state.get("last_hour", HOURS[-1]))
+        if st.session_state.pop("next_hour", False) and st.session_state.get("playing"):
+            st.session_state.hour += 1
+            st.session_state.playing = st.session_state.hour < HOURS[-1]
+        day = day_column.segmented_control("วันที่ (สิงหาคม 2569)", days, required=True, format_func=day_name, key="day")
+        with hour_column.container(horizontal=True, vertical_alignment="center"):
+            playing = st.session_state.get("playing", False)
+            st.button("หยุด" if playing else "เล่น", icon=":material/pause:" if playing else ":material/play_arrow:",
+                      on_click=play_or_pause, help="เลื่อนเวลาไปทีละชั่วโมงจนจบวัน")
+            hour = st.select_slider("เวลา", HOURS, label_visibility="collapsed", format_func=lambda hour: f"{hour:02}:00", key="hour")
+        st.session_state.last_day, st.session_state.last_hour = day, hour
+        st.query_params.update(mode=ADDRESS[mode], day=str(day), hour=str(hour))
+        moment = pd.Timestamp(day) + pd.Timedelta(hours=hour)
+        now = hours[hours.hour_start == moment]
+        # Rain on the lens can hide vehicles, so rainy places are marked with a drop
+        places["queued"] = now.groupby("name").queued.mean()
+        rainy = now[now.rain_mm > 0]
+        places["level"] = [find_level(queued) if pd.notna(queued) else NO_DATA for queued in places.queued]
+        places["status"] = places.level.mask(places.index.isin(rainy.name), places.level + " (ฝนตก)")
+    else:
+        st.query_params.clear()
+        st.query_params.mode = ADDRESS[mode]
+    if mode == WEEK:
+        weekdays = hours[~hours.is_weekend & (hours.rain_mm == 0)]
+        by_hour = weekdays.groupby(["name", "hour_start"]).queued.mean()
+        places["share"] = (by_hour >= CROWDED_FROM).groupby("name").mean()
+        places["level"] = [RARELY if share < 0.1 else SOMETIMES if share < 0.5 else OFTEN for share in places.share]
+        places["status"] = places.share.map("แน่น {:.0%} ของเวลา".format)
+    places = places.reset_index()
+
+    selection = st.session_state.get("map", {}).get("selection", {}).get("objects", {}).get("places")
+    selected = selection[0]["name"] if selection and mode != INCIDENTS else None
+
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        if mode == INCIDENTS:
+            points = incidents[["title", "longitude", "latitude"]].rename(columns={"title": "name"})
+            points["status"] = incidents.started_at.dt.strftime("%d/%m เวลา %H:%M น.")
+            heat = pdk.Layer("HeatmapLayer", points, get_position=["longitude", "latitude"], radius_pixels=80, color_range=HEAT,
+                             threshold=0.15, opacity=0.7)
+            dots = pdk.Layer("ScatterplotLayer", points, pickable=True, get_position=["longitude", "latitude"],
+                             get_fill_color=[255, 225, 210, 170] if is_dark() else [60, 30, 30, 150], get_radius=2.5,
+                             radius_units="'pixels'")
+            st.pydeck_chart(bangkok_map([heat, dots], zoom=10.3), height=520)
+            st.caption("ยิ่งแดงยิ่งเกิดใกล้กันหลายครั้ง แต่ละจุดคือหนึ่งเหตุการณ์ที่แจ้งใน Longdo วันที่ 25–31 สิงหาคม 2569")
+        else:
+            layers = road_layers(places, selected)
+            if show_cameras:
+                layers += camera_layers()
+            if mode == NOW:
+                layers += [rain_layer(rainy), incident_layer(incidents[incidents.started_at.dt.floor("h") == moment])]
+            st.pydeck_chart(bangkok_map(layers, zoom=11), height=520, on_select="rerun", key="map")
+            if mode == NOW:
+                legend([CROWDED, MEDIUM, CLEAR, NO_DATA], "💧 ฝนตก &nbsp; ▲ อุบัติเหตุหรือรถเสีย")
+            else:
+                legend([OFTEN, SOMETIMES, RARELY])
+            st.caption("เส้นคือถนนที่กล้องอยู่ ไม่เกิน 400 เมตรจากกล้อง ดูจากจำนวนรถที่อยู่ชิดกันในภาพ ซึ่งอาจเป็นรถติดไฟแดง"
+                       + (" ช่วงที่ฝนตก กล้องอาจนับรถได้น้อยกว่าจริง" if mode == NOW else ""))
+
+    with right:
+        if selected:
+            show_place(selected, cameras, hours)
+        elif mode == NOW:
+            show_city(places, hours, day, hour)
+        elif mode == WEEK:
+            st.subheader(f"{(places.level == OFTEN).sum()} จุดแน่นเกินครึ่งของเวลา")
+            st.markdown("**10 จุดที่ถนนแน่นบ่อยที่สุดในวันธรรมดา**")
+            ranking(places.nlargest(10, "share"), "share", RED, ".0%")
+            st.caption("สัดส่วนของชั่วโมงที่ถนนแน่น ช่วง 06:00–17:59 น. ที่ฝนไม่ตก")
+        else:
+            roads = incident_roads(incidents)
+            st.subheader(f"เกิดเหตุ {len(incidents)} ครั้งใน 7 วัน")
+            st.markdown("**ถนนที่เกิดเหตุบ่อยที่สุด (ครั้ง)**")
+            ranking(roads.value_counts().head(10).rename_axis("name").reset_index(name="times"), "times", "#f03b20", "d")
+            st.caption("เฉพาะเหตุที่ระบุชื่อถนน ถนนที่ยาวกว่ามักเกิดเหตุบ่อยกว่า")
+
+    if mode == NOW and st.session_state.get("playing"):
+        time.sleep(1)
+        st.session_state.next_hour = True
+        st.rerun(scope="fragment")
+
+
 cameras, hours = load_hours()
 incidents = load("gold/incidents", ["started_at"])
-places = pd.DataFrame(index=sorted(cameras.name.unique())).rename_axis("name")
+days = sorted(hours.hour_start.dt.date.unique())
+NOW, WEEK, INCIDENTS = MODES = "แน่นตอนไหน", "แน่นบ่อย", "อุบัติเหตุและรถเสีย"
+ADDRESS = dict(zip(MODES, ["now", "week", "incidents"]))
+remember_choices(days)
 
+# Streamlit fades what is being updated. The map updates every second while playing, so the fade would flicker.
+st.html('<style>[data-stale="true"] {opacity: 1 !important; transition: none !important}</style>')
 st.title("แผนที่จราจรกรุงเทพฯ")
-NOW, WEEK, INCIDENTS = "แน่นตอนไหน", "แน่นบ่อย", "อุบัติเหตุและรถเสีย"
 with st.container(horizontal=True, vertical_alignment="center", gap="large"):
-    mode = st.segmented_control("แผนที่", [NOW, WEEK, INCIDENTS], default=NOW, required=True, label_visibility="collapsed")
+    mode = st.segmented_control("แผนที่", MODES, required=True, label_visibility="collapsed", key="mode")
     show_cameras = mode != INCIDENTS and st.toggle("แสดงกล้อง", help="กรวยคือทิศที่กล้องหันโดยประมาณ กล้องที่ไม่มีกรวยคือไม่ทราบทิศ")
-
-if mode == NOW:
-    day_column, hour_column = st.columns([3, 2], gap="large", vertical_alignment="bottom")
-    days = sorted(hours.hour_start.dt.date.unique())
-    st.session_state.setdefault("day", days[0])
-    st.session_state.setdefault("hour", 17)
-    day = day_column.segmented_control("วันที่ (สิงหาคม 2569)", days, required=True, format_func=day_name, key="day")
-    hour = hour_column.select_slider("เวลา", HOURS, label_visibility="collapsed", format_func=lambda hour: f"{hour:02}:00", key="hour")
-    moment = pd.Timestamp(day) + pd.Timedelta(hours=hour)
-    now = hours[hours.hour_start == moment]
-    places["queued"] = now[now.rain_mm == 0].groupby("name").queued.mean()
-    rainy = set(now.name[now.rain_mm > 0])
-    places["level"] = [find_level(queued) if pd.notna(queued) else RAIN if name in rainy else NO_DATA
-                       for name, queued in places.queued.items()]
-    places["status"] = places.level
-elif mode == WEEK:
-    weekdays = hours[~hours.is_weekend & (hours.rain_mm == 0)]
-    by_hour = weekdays.groupby(["name", "hour_start"]).queued.mean()
-    places["share"] = (by_hour >= CROWDED_FROM).groupby("name").mean()
-    places["level"] = [RARELY if share < 0.1 else SOMETIMES if share < 0.5 else OFTEN for share in places.share]
-    places["status"] = places.share.map("แน่น {:.0%} ของเวลา".format)
-places = places.reset_index()
-
-selection = st.session_state.get("map", {}).get("selection", {}).get("objects", {}).get("places")
-selected = selection[0]["name"] if selection and mode != INCIDENTS else None
-
-left, right = st.columns([3, 2], gap="large")
-with left:
-    if mode == INCIDENTS:
-        points = incidents[["title", "longitude", "latitude"]].rename(columns={"title": "name"})
-        points["status"] = incidents.started_at.dt.strftime("%d/%m เวลา %H:%M น.")
-        heat = pdk.Layer("HeatmapLayer", points, get_position=["longitude", "latitude"], radius_pixels=80, color_range=HEAT,
-                         threshold=0.15, opacity=0.7)
-        dots = pdk.Layer("ScatterplotLayer", points, pickable=True, get_position=["longitude", "latitude"],
-                         get_fill_color=[60, 30, 30, 150], get_radius=2.5, radius_units="'pixels'")
-        st.pydeck_chart(bangkok_map([heat, dots], zoom=10.3), height=520)
-        st.caption("ยิ่งแดงยิ่งเกิดใกล้กันหลายครั้ง แต่ละจุดคือหนึ่งเหตุการณ์ที่แจ้งใน Longdo วันที่ 25–31 สิงหาคม 2569")
-    else:
-        layers = road_layers(places, selected)
-        if show_cameras:
-            layers += camera_layers()
-        if mode == NOW:
-            layers.append(incident_layer(incidents[incidents.started_at.dt.floor("h") == moment]))
-        st.pydeck_chart(bangkok_map(layers, zoom=11), height=520, on_select="rerun", key="map")
-        if mode == NOW:
-            legend([CROWDED, MEDIUM, CLEAR, RAIN, NO_DATA], "▲ อุบัติเหตุหรือรถเสีย")
-        else:
-            legend([OFTEN, SOMETIMES, RARELY])
-        st.caption("เส้นคือถนนที่กล้องอยู่ ไม่เกิน 400 เมตรจากกล้อง ดูจากจำนวนรถที่อยู่ชิดกันในภาพ ซึ่งอาจเป็นรถติดไฟแดง")
-
-with right:
-    if selected:
-        show_place(selected, cameras, hours)
-    elif mode == NOW:
-        show_city(places, hours, day, hour)
-    elif mode == WEEK:
-        st.subheader(f"{(places.level == OFTEN).sum()} จุดแน่นเกินครึ่งของเวลา")
-        st.markdown("**10 จุดที่ถนนแน่นบ่อยที่สุดในวันธรรมดา**")
-        ranking(places.nlargest(10, "share"), "share", RED, ".0%")
-        st.caption("สัดส่วนของชั่วโมงที่ถนนแน่น ช่วง 06:00–17:59 น. ที่ฝนไม่ตก")
-    else:
-        roads = incident_roads(incidents)
-        st.subheader(f"เกิดเหตุ {len(incidents)} ครั้งใน 7 วัน")
-        st.markdown("**ถนนที่เกิดเหตุบ่อยที่สุด (ครั้ง)**")
-        ranking(roads.value_counts().head(10).rename_axis("name").reset_index(name="times"), "times", "#f03b20", "d")
-        st.caption("เฉพาะเหตุที่ระบุชื่อถนน ถนนที่ยาวกว่ามักเกิดเหตุบ่อยกว่า")
+if mode != NOW:
+    st.session_state.playing = False
+show_map(mode, show_cameras)

@@ -6,6 +6,12 @@ showEmailPrompt = false
 gatherUsageStats = false
 
 [theme]
-base = "light"
 primaryColor = "#257de0"
 font = "'Noto Sans Thai':https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap, sans-serif"
+
+# Each person picks light or dark in the menu at the top right. It follows their computer at first.
+[theme.light]
+backgroundColor = "#ffffff"
+
+[theme.dark]
+backgroundColor = "#0e1117"

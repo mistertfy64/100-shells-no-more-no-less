@@ -1,7 +1,10 @@
+import json
+
 import altair as alt
 import pandas as pd
 import pydeck as pdk
 import streamlit as st
+import streamlit.components.v1 as components
 
 BLUE, ORANGE = "#257de0", "#f47230"
 DAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสฯ", "ศุกร์", "เสาร์", "อาทิตย์"]
@@ -15,6 +18,31 @@ GROUPS = {
     "Evening peak": ("รถเยอะช่วงเย็น", ORANGE),
     "Morning and afternoon peaks": ("รถเยอะช่วงเช้าและบ่าย", GREEN),
 }
+
+
+def is_dark():
+    return st.context.theme.type == "dark"
+
+
+def theme_toggle(pages):
+    """A switch for dark mode. Streamlit has no way to change the theme from code, so this saves the choice where
+    its own menu keeps it, for every page, then reloads. Streamlit may rename these keys in a later version."""
+    dark = st.toggle("โหมดมืด", value=is_dark(), key=f"dark-{is_dark()}")
+    if dark != is_dark():
+        name = json.dumps("Dark" if dark else "Light")
+        components.html(f"""<script>
+            for (const page of {json.dumps(pages)}) parent.localStorage.setItem(`stActiveTheme-/${{page}}-v2`, {json.dumps(name)});
+            parent.location.reload();
+        </script>""", height=0)
+
+
+def ink():
+    """Color for marks that must stand out from the background, like outlines."""
+    return [235, 235, 235] if is_dark() else [25, 25, 25]
+
+
+def background():
+    return "#0e1117" if is_dark() else "#ffffff"
 
 
 def load(path, dates=None):
@@ -61,7 +89,7 @@ def incident_roads(incidents):
 def bangkok_map(layers, zoom):
     """The tooltip shows the columns name and status."""
     view = pdk.ViewState(latitude=13.762, longitude=100.525, zoom=zoom)
-    return pdk.Deck(layers, initial_view_state=view, map_style="light", tooltip={"html": "<b>{name}</b><br>{status}"})
+    return pdk.Deck(layers, initial_view_state=view, map_style="dark" if is_dark() else "light", tooltip={"html": "<b>{name}</b><br>{status}"})
 
 
 def hour_axis(first, last):
