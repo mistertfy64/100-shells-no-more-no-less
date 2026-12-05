@@ -5,13 +5,15 @@
 """
 Finds traffic patterns in data/gold/, and saves tables and charts in data/analysis/
 
-  camera_groups     cameras grouped by the hours they are busy on weekdays
+  bottlenecks       how often each camera's road is crowded on weekdays, at any hour and at midday
+  weekend_places    cameras with more vehicles at weekend middays than on weekdays
+  trucks            share of vehicles that are trucks in each weekday hour
   weekday_weekend   how busy each hour is on weekdays and at weekends
+  camera_groups     cameras grouped by the hours they are busy on weekdays
   incidents         when accidents and breakdowns happen on weekdays, next to traffic
-  motorcycles       share of vehicles that are motorcycles in each weekday hour
 
-Run from the repository root. Traffic only includes hours before 18:00 without rain,
-because the model misses more vehicles at night and through a wet lens.
+Run from the repository root. Traffic only includes hours before 19:00 with less than 1 mm of
+rain, because after dark and through a wet lens the model can miss vehicles. METHODS.md explains why.
 """
 
 from pathlib import Path
@@ -23,15 +25,25 @@ from sklearn.metrics import silhouette_score
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 from matplotlib.ticker import MultipleLocator
 
 OUTPUT = Path("data/analysis")
 GROUPS = 3
-GROUP_COLORS = {"Morning peak": "#257de0", "Evening peak": "#f47230", "Morning and afternoon peaks": "#00b894"}
+# Vehicles queued close together in an image, the same line as the dashboard's crowded roads
+CROWDED_FROM = 15
+MIDDAY = (11, 14)
+# A smaller change at one camera over two weekend days can be chance
+CLEARLY_BUSIER = 0.1
+GROUP_COLORS = {"Morning peak": "#257de0", "Evening peak": "#f47230", "Steady all day": "#00b894"}
 INK, MUTED, GRID = "#191919", "#666666", "#e7e7e7"
+THAI_FONTS = ["Leelawadee UI", "Tahoma", "Thonburi", "Noto Sans Thai", "Loma"]  # Windows, macOS, Linux
+INSTALLED_FONTS = {font.name for font in font_manager.fontManager.ttflist}
 
 plt.rcParams.update({
     "figure.dpi": 200, "figure.constrained_layout.use": True, "font.size": 11,
+    # Road names are in Thai. Matplotlib uses the next font for letters the first one lacks
+    "font.family": ["DejaVu Sans", *[name for name in THAI_FONTS if name in INSTALLED_FONTS]],
     "text.color": INK, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
     "axes.spines.top": False, "axes.spines.right": False, "axes.spines.left": False, "axes.edgecolor": "#c2c2c2",
     "axes.grid": True, "axes.grid.axis": "y", "axes.axisbelow": True, "grid.color": GRID,
@@ -49,7 +61,7 @@ def save_chart(figure, name):
 
 
 def hour_axis(axes):
-    axes.set_xticks([6, 9, 12, 15], ["06:00", "09:00", "12:00", "15:00"])
+    axes.set_xticks([6, 9, 12, 15, 18], ["06:00", "09:00", "12:00", "15:00", "18:00"])
 
 
 def daily_shape(hours):
@@ -85,10 +97,11 @@ def group_cameras(hours, cameras):
 
     model = cluster(shape, GROUPS)
     centers = pd.DataFrame(model.cluster_centers_, columns=shape.columns)
-    two_peaks = centers[7].idxmax()
-    evening = centers[17].drop(two_peaks).idxmax()
-    names = {two_peaks: "Morning and afternoon peaks", evening: "Evening peak"}
-    group = pd.Series(model.labels_, index=shape.index, name="group").map(names).fillna("Morning peak")
+    # Name each group by its shape: the busiest at 07:00, the busiest at 17:00, and the one left
+    morning = centers[7].idxmax()
+    evening = centers[17].drop(morning).idxmax()
+    names = {morning: "Morning peak", evening: "Evening peak"}
+    group = pd.Series(model.labels_, index=shape.index, name="group").map(names).fillna("Steady all day")
 
     save(cameras.merge(group, on="camera_id")[["camera_id", "location", "latitude", "longitude", "road_name", "group"]],
          "camera_groups")
@@ -154,34 +167,79 @@ def compare_incidents(hours, incidents):
     print(table.round(2).T.to_string())
 
 
-def compare_motorcycles(hours):
-    weekdays = hours[~hours.is_weekend]
-    totals = weekdays.groupby(["camera_id", "hour_of_day"])[["motorcycle", "vehicles"]].sum()
-    share = (totals.motorcycle / totals.vehicles).unstack()
-    table = share.mean().rename("motorcycle_share").to_frame()
-    save(table.reset_index(), "motorcycles")
+def ranking_chart(table, value, title, name):
+    """Bars for each camera, largest at the top"""
+    figure, axes = plt.subplots(figsize=(9, 0.4 * len(table) + 1.2))
+    axes.barh(range(len(table)), table[value] * 100, color="#257de0", height=0.6)
+    axes.set_yticks(range(len(table)), table.road_name + " (" + table.camera_id.astype(str) + ")")
+    axes.invert_yaxis()
+    axes.grid(axis="y", visible=False)
+    axes.grid(axis="x", visible=True)
+    axes.xaxis.set_major_formatter("{x:.0f}%")
+    axes.set_title(title, fontsize=15, fontweight="bold", pad=12)
+    save_chart(figure, name)
+
+
+def find_bottlenecks(hours, cameras):
+    weekdays = hours[~hours.is_weekend].assign(crowded=lambda table: table.queued >= CROWDED_FROM)
+    table = weekdays.groupby("camera_id").crowded.mean().rename("crowded_share").to_frame()
+    midday = weekdays[weekdays.hour_of_day.between(*MIDDAY)]
+    table["midday_share"] = midday.groupby("camera_id").crowded.mean()
+    table = cameras[["camera_id", "location", "latitude", "longitude", "road_name"]].merge(table.reset_index())
+    table = table.sort_values("crowded_share", ascending=False)
+    save(table, "bottlenecks")
+
+    often = table[table.crowded_share >= 0.5]
+    ranking_chart(often, "crowded_share", "Share of weekday daytime hours that are crowded", "bottlenecks")
+    print(table.head(15).round(2).to_string(index=False))
+    print(f"Crowded in at least half of the hours: {len(often)} cameras, of which {(often.midday_share >= 0.5).sum()} "
+          f"also at midday. Never crowded: {(table.crowded_share == 0).sum()} of {len(table)}")
+
+
+def compare_weekend_places(hours, cameras):
+    """Compares each camera with itself at the same hours, because it rained on both weekend afternoons"""
+    midday = hours[hours.hour_of_day.between(*MIDDAY)]
+    table = midday.groupby(["camera_id", "is_weekend"]).vehicles.mean().unstack().dropna()
+    table.columns = ["weekday", "weekend"]
+    table["weekend_change"] = table.weekend / table.weekday - 1
+    table = cameras[["camera_id", "location", "latitude", "longitude", "road_name"]].merge(table.reset_index())
+    table = table.sort_values("weekend_change", ascending=False)
+    save(table, "weekend_places")
+
+    ranking_chart(table[table.weekend_change >= CLEARLY_BUSIER], "weekend_change",
+                  "More vehicles at weekends than on weekdays, 11:00-14:59", "weekend_places")
+    print(table.head(10).round(2).to_string(index=False))
+    print(f"Busier at weekends: {(table.weekend_change > 0).sum()} of {len(table)} cameras, "
+          f"{(table.weekend_change >= CLEARLY_BUSIER).sum()} by at least {CLEARLY_BUSIER:.0%}")
+
+
+def compare_trucks(hours):
+    totals = hours[~hours.is_weekend].groupby("hour_of_day")[["truck", "vehicles"]].sum()
+    table = (totals.truck / totals.vehicles).rename("truck_share").to_frame()
+    save(table.reset_index(), "trucks")
 
     figure, axes = plt.subplots(figsize=(9, 4.8))
-    axes.plot(table.motorcycle_share * 100, color="#257de0", linewidth=2.5)
+    axes.plot(table.truck_share * 100, color="#257de0", linewidth=2.5)
     axes.set_ylim(0)
-    axes.yaxis.set_major_locator(MultipleLocator(5))
+    axes.yaxis.set_major_locator(MultipleLocator(2))
     axes.yaxis.set_major_formatter("{x:.0f}%")
     hour_axis(axes)
-    axes.set_title("Share of vehicles that are motorcycles, weekdays", fontsize=15, fontweight="bold", pad=12)
-    save_chart(figure, "motorcycles")
-    rush, midday = share[[7, 8]].mean(axis=1), share[[11, 12, 13, 14]].mean(axis=1)
+    axes.set_title("Share of vehicles that are trucks, weekdays", fontsize=15, fontweight="bold", pad=12)
+    save_chart(figure, "trucks")
     print(table.round(3).T.to_string())
-    print(f"Higher at 07:00-08:59 than at 11:00-14:59 in {(rush > midday).sum()} of {len(share)} cameras")
 
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     hours = pd.read_csv("data/gold/camera_hourly.csv", parse_dates=["hour_start"])
-    hours = hours[~hours.is_night & (hours.rain_mm == 0)]
-    group_cameras(hours, pd.read_csv("data/gold/camera_summary.csv"))
+    hours = hours[~hours.is_night & ~hours.is_wet]
+    cameras = pd.read_csv("data/gold/camera_summary.csv")
+    find_bottlenecks(hours, cameras)
+    compare_weekend_places(hours, cameras)
+    compare_trucks(hours)
     compare_weekend(hours)
+    group_cameras(hours, cameras)
     compare_incidents(hours, pd.read_csv("data/gold/incidents.csv"))
-    compare_motorcycles(hours)
     print(f"Saved in {OUTPUT.as_posix()}")
 
 

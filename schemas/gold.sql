@@ -3,14 +3,15 @@
 -- Cameras see different amounts of road, so their vehicle counts can't be compared directly. Use instead:
 --   traffic_index  vehicles compared with the same camera's daytime average. Shows when a camera is busy.
 --   vs_usual       vehicles compared with the same camera at the same hour on every day. Compares days.
--- Both are 1 when normal, and 1.25 when 25% above normal. At night the model misses more vehicles, so
--- traffic_index is too low from 18:00. Use vs_usual there.
+-- Both are 1 when normal, and 1.25 when 25% above normal. After dark the model misses more vehicles, so
+-- traffic_index is too low from 19:00, which is_night marks. Use vs_usual there. METHODS.md explains why.
 --
 -- To compare places, use queued: the vehicles in an image that have at least two others close by, measured in
 -- vehicle lengths. Under 6 is a clear road, and 15 or more is a crowded one, which can also be a red light.
 --
--- rain_mm is measured at the rain station nearest the camera. Rain on the lens hides vehicles from the model, so
--- leave out hours with rain when comparing days. Don't use it to show how rain affects traffic.
+-- rain_mm is measured at the rain station nearest the camera. is_wet marks hours with at least 1 mm, when rain on
+-- the lens may hide vehicles from the model, so leave them out when comparing days. Don't use rain_mm to show how
+-- rain affects traffic.
 
 CREATE SCHEMA IF NOT EXISTS gold;
 
@@ -60,9 +61,10 @@ SELECT
     hour_start,
     hour(hour_start) AS hour_of_day,
     isodow(hour_start) >= 6 AS is_weekend,
-    hour(hour_start) >= 18 AS is_night,
+    hour(hour_start) >= 19 AS is_night,
+    coalesce(rain_mm, 0) >= 1 AS is_wet,
     * EXCLUDE (camera_id, hour_start),
-    vehicles / avg(vehicles) FILTER (hour(hour_start) < 18) OVER (PARTITION BY camera_id) AS traffic_index,
+    vehicles / avg(vehicles) FILTER (hour(hour_start) < 19) OVER (PARTITION BY camera_id) AS traffic_index,
     vehicles / nullif(avg(vehicles) OVER (PARTITION BY camera_id, hour(hour_start)), 0) AS vs_usual
 FROM hours;
 
@@ -104,7 +106,7 @@ WHERE NOT EXISTS (
         AND abs(earlier.longitude - later.longitude) < 0.0045
 );
 
--- One row per camera. busiest_hour is on weekdays before 18:00. Both it and weekend_change leave out hours with rain.
+-- One row per camera. busiest_hour is on weekdays before 19:00. Both it and weekend_change leave out wet hours.
 -- weekend_change compares the same hours, so -0.2 means 20% fewer vehicles at weekends.
 -- facing is roughly where the camera points, in degrees clockwise from north. It comes from the camera's description,
 -- and is missing where that is unclear.
@@ -126,13 +128,13 @@ by_hour AS (
         avg(vehicles) FILTER (NOT is_weekend) AS weekday,
         avg(vehicles) FILTER (is_weekend) AS weekend
     FROM gold.camera_hourly
-    WHERE rain_mm = 0
+    WHERE NOT is_wet
     GROUP BY ALL
 ),
 patterns AS (
     SELECT
         camera_id,
-        arg_max(hour_of_day, weekday) FILTER (hour_of_day < 18) AS busiest_hour,
+        arg_max(hour_of_day, weekday) FILTER (hour_of_day < 19) AS busiest_hour,
         sum(weekend) / sum(weekday) - 1 AS weekend_change
     FROM by_hour
     WHERE weekday IS NOT NULL AND weekend IS NOT NULL

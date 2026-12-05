@@ -1,9 +1,11 @@
-import altair as alt
 import pydeck as pdk
 import streamlit as st
-from common import BLUE, GROUPS, ORANGE, WEEKDAY, WEEKEND, background, bangkok_map, camera_name, hour_axis, hour_lines, load, rgb
+from common import BLUE, ORANGE, RED, WEEKDAY, WEEKEND, background, bangkok_map, camera_name, hour_lines, load, ranking, rgb
 
-GROUP_COLORS = dict(GROUPS.values())
+# The same lines as scripts/analyze.py
+OFTEN = 0.5
+CLEARLY_BUSIER = 0.1
+GRAY = "#9a9a9a"
 
 
 def insight(title, text):
@@ -15,86 +17,81 @@ def insight(title, text):
         return chart
 
 
-incidents = load("analysis/incidents")
-by_hour = incidents.set_index("hour_of_day")
-change = by_hour.traffic_index - 1
-busiest, worst = change.idxmax(), by_hour.incidents.idxmax()
+def place(table):
+    """Camera name and road, so that two cameras at one junction can be told apart"""
+    return camera_name(table.location) + " (" + table.road_name.str.replace("ถนน", "") + ")"
+
+
+bottlenecks = load("analysis/bottlenecks").assign(name=place)
+often = bottlenecks[bottlenecks.crowded_share >= OFTEN]
+never = (bottlenecks.crowded_share == 0).sum()
+weekend_places = load("analysis/weekend_places").assign(name=place)
+busier = weekend_places[weekend_places.weekend_change >= CLEARLY_BUSIER]
+trucks = load("analysis/trucks").set_index("hour_of_day").truck_share
 weekend = load("analysis/weekday_weekend")
-weekend_at_7 = weekend.set_index("hour_of_day").weekend_change[7]
-motorcycles = load("analysis/motorcycles")
-share = motorcycles.set_index("hour_of_day").motorcycle_share
-cameras = load("analysis/camera_groups")
-sizes = cameras.group.value_counts()
 
 st.title("กรุงเทพฯ รถเยอะเมื่อไหร่ ที่ไหน")
-st.caption("จากภาพกล้อง CCTV 100 ตัว วันที่ 25–31 สิงหาคม 2569 ข้อมูลรถใช้เฉพาะช่วง 06:00–17:59 ที่ฝนไม่ตก "
+st.caption("จากภาพกล้อง CCTV 100 ตัว วันที่ 25–31 สิงหาคม 2569 ข้อมูลรถใช้เฉพาะช่วง 06:00–18:59 ที่ฝนตกไม่ถึง 1 มม. "
            "ไม่รวมช่วงค่ำ เพราะตอนมืดโมเดลนับรถได้ไม่ครบ")
 
 chart = insight(
-    f"กลางวันวันธรรมดา รถเยอะสุดตอน {busiest}:00 น.",
-    f"มากกว่าค่าเฉลี่ย {change[busiest]:.0%} ส่วนช่วงเช้าที่ 07:00 น. มากกว่าค่าเฉลี่ย {change[7]:.0%}",
+    f"รถติดกระจุกอยู่ {len(often)} จุด และติดทั้งวัน",
+    f"ในวันธรรมดา {len(often)} จาก {len(bottlenecks)} จุดมีรถต่อคิวเกินครึ่งของชั่วโมงกลางวัน "
+    f"ทุกจุดยังแน่นตอน 11:00–14:59 ด้วย ไม่ใช่แค่ชั่วโมงเร่งด่วน ส่วนอีก {never} จุดไม่เคยแน่นเลย\n\n"
+    "**นำไปใช้:** ปัญหาอยู่ที่ไม่กี่จุด การปรับรอบไฟหรือส่งเจ้าหน้าที่ไปที่จุดเหล่านี้คุ้มกว่าแก้ทั้งเมือง\n\n"
+    "จุดส่วนใหญ่เป็นทางแยก รถที่ต่อคิวจึงรวมรถรอไฟแดงด้วย",
 )
-weekdays = change.dropna().rename("change").reset_index().assign(series=WEEKDAY)
-chart.markdown("**รถในวันธรรมดา เทียบกับค่าเฉลี่ย**")
-chart.altair_chart(hour_lines(weekdays, "change", {WEEKDAY: BLUE}).properties(height=260))
+with chart:
+    st.markdown("**สัดส่วนชั่วโมงที่แน่น ในวันธรรมดา 06:00–18:59**")
+    ranking(often[["name", "crowded_share"]], "crowded_share", RED, ".0%")
+    points = bottlenecks.assign(
+        color=[rgb(RED if share >= OFTEN else GRAY) for share in bottlenecks.crowded_share],
+        radius=[8 if share >= OFTEN else 4 for share in bottlenecks.crowded_share],
+        status=bottlenecks.crowded_share.map("แน่น {:.0%} ของชั่วโมง".format),
+    )
+    st.pydeck_chart(
+        bangkok_map(
+            [pdk.Layer("ScatterplotLayer", points, pickable=True, stroked=True, get_position=["longitude", "latitude"],
+                       get_fill_color="color", get_line_color=rgb(background()), get_radius="radius",
+                       radius_units="'pixels'", get_line_width=1.5, line_width_units="'pixels'")],
+            zoom=11,
+        ),
+        height=340,
+    )
 
 chart = insight(
-    f"เช้าวันเสาร์-อาทิตย์รถน้อยลง {-weekend_at_7:.0%}",
-    "ตอน 07:00 น. รถน้อยกว่าวันธรรมดามาก แต่ช่วง 11:00–12:59 น. แทบไม่ต่างกัน  \n"
-    "ไม่มีข้อมูลหลัง 15:00 น. เพราะฝนตกทั้งสองวัน",
+    "วันหยุดไม่ได้โล่งทุกที่",
+    f"ช่วง 11:00–14:59 มี {(weekend_places.weekend_change > 0).sum()} จาก {len(weekend_places)} จุด "
+    f"ที่วันเสาร์-อาทิตย์รถเยอะกว่าวันธรรมดา และ {len(busier)} จุดเยอะกว่าตั้งแต่ {CLEARLY_BUSIER:.0%} ขึ้นไป "
+    "เช่น หน้าสวนจตุจักร ซึ่งน่าจะมาจากตลาดนัดวันหยุด และถนนพระอาทิตย์ใกล้ถนนข้าวสาร\n\n"
+    "**นำไปใช้:** ถ้าจะปิดถนนซ่อมในวันหยุด ควรเลี่ยงย่านตลาดและย่านท่องเที่ยว\n\n"
+    "มีวันหยุดแค่ 2 วัน จุดที่ต่างกันน้อยอาจเป็นความบังเอิญ จึงแสดงเฉพาะจุดที่ต่างกันตั้งแต่ 10%",
+)
+with chart:
+    st.markdown("**รถช่วง 11:00–14:59 วันเสาร์-อาทิตย์ เทียบกับวันธรรมดา**")
+    ranking(busier[["name", "weekend_change"]], "weekend_change", ORANGE, "+.0%")
+
+chart = insight(
+    "รถบรรทุกเลี่ยงชั่วโมงเร่งด่วน แล้วไปอยู่ช่วงกลางวัน",
+    f"ในวันธรรมดา รถบรรทุกเป็น {trucks[7]:.0%} ของรถทั้งหมดตอน 07:00 และ {trucks[17]:.0%} ตอน 17:00 "
+    f"แต่ช่วงกลางวันขึ้นไปถึง {trucks[10]:.0%} ประมาณ 2 เท่า\n\n"
+    "**นำไปใช้:** ถ้าจะลดผลกระทบจากรถบรรทุก เช่น ถนนชำรุดหรือฝุ่น ต้องดูช่วงกลางวัน ไม่ใช่ชั่วโมงเร่งด่วน\n\n"
+    "โมเดลนับรถกระบะหรือรถ SUV เป็นรถบรรทุกบ้าง แต่ไม่น่าจะทำให้สัดส่วนเปลี่ยนตามเวลาได้ขนาดนี้",
+)
+chart.markdown("**สัดส่วนรถบรรทุกในวันธรรมดา**")
+chart.altair_chart(
+    hour_lines(trucks.rename("share").reset_index().assign(series=WEEKDAY), "share", {WEEKDAY: BLUE}, number=".0%")
+    .properties(height=260)
+)
+
+chart = insight(
+    "ข้อมูลตรงกับที่ทุกคนรู้",
+    f"วันธรรมดารถเยอะตอนเช้าและเย็น และเช้าวันหยุดรถน้อยกว่าวันธรรมดา {-weekend.set_index('hour_of_day').weekend_change[7]:.0%} "
+    "ผลที่ตรงกับเรื่องที่รู้กันอยู่แล้ว แสดงว่าการนับรถจากภาพเชื่อถือได้ จึงใช้หาเรื่องที่ไม่มีใครรู้ข้างบนได้\n\n"
+    "ไม่มีจุดตอน 15:00 เพราะฝนตกที่กล้องส่วนใหญ่ทั้งสองวันหยุด",
 )
 table = weekend.rename(columns={"weekday": WEEKDAY, "weekend": WEEKEND}).melt(
     "hour_of_day", [WEEKDAY, WEEKEND], "series", "change")
 table["change"] -= 1
-chart.markdown("**รถในแต่ละชั่วโมง เทียบกับค่าเฉลี่ย**")
-chart.altair_chart(hour_lines(table, "change", {WEEKDAY: BLUE, WEEKEND: ORANGE}, last=14).properties(height=260))
-
-chart = insight(
-    "กล้องแบ่งได้ 3 กลุ่มตามเวลาที่รถเยอะ",
-    "\n".join(f"- **{name}** {sizes[group]} กล้อง" for group, (name, _) in GROUPS.items())
-    + "\n\nกลุ่มที่รถเยอะช่วงเช้าและบ่ายอยู่แถวโรงเรียนเตรียมอุดมฯ สวนจิตรลดา และแยกสามเสน "
-    "อาจเป็นรถรับส่งนักเรียน แต่ยังไม่ได้ยืนยัน",
-)
-table = load("analysis/camera_group_hours")
-table = table.assign(series=table.group.map(lambda group: GROUPS[group][0]), change=table.traffic_index - 1)
-chart.markdown("**รถในวันธรรมดา เทียบกับค่าเฉลี่ยของแต่ละกล้อง**")
-chart.altair_chart(hour_lines(table, "change", GROUP_COLORS).properties(height=260))
-points = cameras[["longitude", "latitude"]].assign(
-    color=cameras.group.map(lambda group: rgb(GROUPS[group][1])),
-    name=camera_name(cameras.location),
-    status=cameras.group.map(lambda group: GROUPS[group][0]),
-)
-chart.pydeck_chart(
-    bangkok_map(
-        [pdk.Layer("ScatterplotLayer", points, pickable=True, stroked=True, get_position=["longitude", "latitude"],
-                   get_fill_color="color", get_line_color=rgb(background()), get_radius=7, radius_units="'pixels'",
-                   get_line_width=1.5, line_width_units="'pixels'")],
-        zoom=10.5,
-    ),
-    height=340,
-)
-
-chart = insight(
-    f"อุบัติเหตุและรถเสียเยอะสุดตอน {worst}:00 น.",
-    f"มี {by_hour.incidents[worst]} ครั้งใน 5 วันธรรมดา เป็นชั่วโมงเดียวกับที่รถเยอะสุดในช่วงกลางวัน "
-    "แต่ยังบอกไม่ได้ว่าเป็นเพราะรถเยอะ เพราะชั่วโมงอื่นไม่ได้เพิ่มลดตามกัน",
-)
-chart.markdown("**จำนวนอุบัติเหตุและรถเสียที่แจ้งในวันธรรมดา**")
-table = incidents.assign(hour=incidents.hour_of_day.map("{:02}:00".format))
-chart.altair_chart(
-    alt.Chart(table).mark_bar(size=14, cornerRadiusEnd=4).encode(
-        x=hour_axis(-0.5, 23.5),
-        y=alt.Y("incidents:Q", title=None, axis=alt.Axis(tickCount=5)),
-        color=alt.condition(alt.datum.hour_of_day == int(worst), alt.value(ORANGE), alt.value("#f9c3a6")),
-        tooltip=[alt.Tooltip("hour:N", title="เวลา"), alt.Tooltip("incidents:Q", title="ครั้ง")],
-    ).properties(height=260)
-)
-
-chart = insight(
-    "ช่วงเช้ามีสัดส่วนมอเตอร์ไซค์มากกว่าช่วงบ่าย",
-    f"ตอน 08:00 น. มอเตอร์ไซค์เป็น {share[8]:.0%} ของรถทั้งหมด ส่วนตอน 13:00 น. เหลือ {share[13]:.0%}",
-)
-chart.markdown("**สัดส่วนมอเตอร์ไซค์ในวันธรรมดา**")
-chart.altair_chart(
-    hour_lines(motorcycles.assign(series=WEEKDAY), "motorcycle_share", {WEEKDAY: BLUE}, number=".0%").properties(height=260)
-)
+chart.markdown("**รถในแต่ละชั่วโมง เทียบกับค่าเฉลี่ยของแต่ละกล้อง**")
+chart.altair_chart(hour_lines(table, "change", {WEEKDAY: BLUE, WEEKEND: ORANGE}).properties(height=260))

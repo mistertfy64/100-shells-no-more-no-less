@@ -103,7 +103,7 @@ def show_place(name, cameras, hours):
     here = cameras[cameras.name == name]
     st.subheader(name)
     st.markdown(f"{' / '.join(here.road_name.unique())}, กล้อง {len(here)} ตัว")
-    own = hours[(hours.name == name) & (hours.rain_mm == 0)]
+    own = hours[(hours.name == name) & ~hours.is_wet]
     table = own.groupby(["is_weekend", "hour_of_day"]).queued.mean().reset_index()
     table["series"] = table.is_weekend.map({False: WEEKDAY, True: WEEKEND})
     st.markdown("**จำนวนรถที่อยู่ชิดกันในภาพ**")
@@ -126,7 +126,7 @@ def show_city(places, hours, day, hour):
     crowded = places[places.level == CROWDED].sort_values("queued", ascending=False)
     st.subheader(f"ถนนแน่น {len(crowded)} จุด จาก {places.queued.count()} จุด")
 
-    crowded_cameras = (hours.queued >= CROWDED_FROM).where(hours.rain_mm == 0).astype(float)
+    crowded_cameras = (hours.queued >= CROWDED_FROM).where(~hours.is_wet).astype(float)
     table = crowded_cameras.groupby([hours.hour_start.dt.date.rename("day"), hours.hour_of_day]).agg(["mean", "count"])
     days = table.index.unique("day")
     table = table.reindex(pd.MultiIndex.from_product([days, HOURS], names=["day", "hour_of_day"])).reset_index()
@@ -204,14 +204,14 @@ def show_map(mode, show_cameras):
         now = hours[hours.hour_start == moment]
         # Rain on the lens can hide vehicles, so rainy places are marked with a drop
         places["queued"] = now.groupby("name").queued.mean()
-        rainy = now[now.rain_mm > 0]
+        rainy = now[now.is_wet]
         places["level"] = [find_level(queued) if pd.notna(queued) else NO_DATA for queued in places.queued]
         places["status"] = places.level.mask(places.index.isin(rainy.name), places.level + " (ฝนตก)")
     else:
         st.query_params.clear()
         st.query_params.mode = ADDRESS[mode]
     if mode == WEEK:
-        weekdays = hours[~hours.is_weekend & (hours.rain_mm == 0)]
+        weekdays = hours[~hours.is_weekend & ~hours.is_wet]
         by_hour = weekdays.groupby(["name", "hour_start"]).queued.mean()
         places["share"] = (by_hour >= CROWDED_FROM).groupby("name").mean()
         places["level"] = [RARELY if share < 0.1 else SOMETIMES if share < 0.5 else OFTEN for share in places.share]
@@ -256,7 +256,7 @@ def show_map(mode, show_cameras):
             st.subheader(f"{(places.level == OFTEN).sum()} จุดแน่นเกินครึ่งของเวลา")
             st.markdown("**10 จุดที่ถนนแน่นบ่อยที่สุดในวันธรรมดา**")
             ranking(places.nlargest(10, "share"), "share", RED, ".0%")
-            st.caption("สัดส่วนของชั่วโมงที่ถนนแน่น ช่วง 06:00–17:59 น. ที่ฝนไม่ตก")
+            st.caption("สัดส่วนของชั่วโมงที่ถนนแน่น ช่วง 06:00–18:59 น. ที่ฝนไม่ตก")
         else:
             roads = incident_roads(incidents)
             st.subheader(f"เกิดเหตุ {len(incidents)} ครั้งใน 7 วัน")

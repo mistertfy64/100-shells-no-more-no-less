@@ -14,7 +14,7 @@ days = day_filter.pills("วันที่ในเดือนสิงหา�
                         selection_mode="multi", format_func=day_name)
 roads = road_filter.multiselect("ถนน", sorted(cameras.road_name.unique()), placeholder="ทุกถนน")
 
-hours = hours[hours.rain_mm == 0]
+hours = hours[~hours.is_wet]
 if days:
     hours = hours[hours.hour_start.dt.date.isin(days)]
     incidents = incidents[incidents.started_at.dt.date.isin(days)]
@@ -44,7 +44,7 @@ with left:
     st.subheader("รถเยอะช่วงไหน")
     colors = {name: color for name, color in {WEEKDAY: BLUE, WEEKEND: ORANGE}.items() if name in set(traffic.series)}
     st.altair_chart(hour_lines(traffic, "change", colors).properties(height=320))
-    st.caption("จำนวนรถเทียบกับค่าเฉลี่ยช่วง 06:00–17:59 ของแต่ละกล้อง ไม่รวมชั่วโมงที่ฝนตก "
+    st.caption("จำนวนรถเทียบกับค่าเฉลี่ยช่วง 06:00–18:59 ของแต่ละกล้อง ไม่รวมชั่วโมงที่ฝนตก "
                "และช่วงค่ำ เพราะตอนมืดโมเดลนับรถได้ไม่ครบ")
 with right:
     st.subheader("ถนนไหนแน่นบ่อยที่สุด")

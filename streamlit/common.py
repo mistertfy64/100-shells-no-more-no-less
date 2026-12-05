@@ -8,16 +8,11 @@ import streamlit.components.v1 as components
 
 BLUE, ORANGE = "#257de0", "#f47230"
 DAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสฯ", "ศุกร์", "เสาร์", "อาทิตย์"]
-HOURS = range(6, 18)
+HOURS = range(6, 19)
 GREEN, YELLOW, RED = "#1f9d55", "#f5b920", "#d7263d"
 CLEAR, MEDIUM, CROWDED = "โล่ง", "ปานกลาง", "แน่น"
 CROWDED_FROM = 15  # queued vehicles
 WEEKDAY, WEEKEND = "วันธรรมดา", "เสาร์-อาทิตย์"
-GROUPS = {
-    "Morning peak": ("รถเยอะช่วงเช้า", BLUE),
-    "Evening peak": ("รถเยอะช่วงเย็น", ORANGE),
-    "Morning and afternoon peaks": ("รถเยอะช่วงเช้าและบ่าย", GREEN),
-}
 
 
 def is_dark():
@@ -68,7 +63,7 @@ def find_level(queued):
 
 
 def load_hours():
-    """Loads the cameras, and their hours before 18:00. Cameras with the same name and road are one place."""
+    """Loads the cameras, and their hours before 19:00. Cameras with the same name and road are one place."""
     cameras = load("gold/camera_summary")
     cameras["name"] = camera_name(cameras.location)
     position = cameras[["latitude", "longitude"]]
@@ -98,7 +93,7 @@ def hour_axis(first, last):
                  axis=alt.Axis(values=list(range(0, 24, 3)), labelExpr=label, grid=False))
 
 
-def hour_lines(table, value, colors, last=17, number="+.0%"):
+def hour_lines(table, value, colors, last=18, number="+.0%"):
     """Draws one line per series. table has the columns hour_of_day, series and value."""
     table = table.assign(hour=table.hour_of_day.map("{:02}:00".format))
     return alt.Chart(table).mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(size=50)).encode(
