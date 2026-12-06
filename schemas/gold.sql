@@ -4,7 +4,7 @@
 --   traffic_index  vehicles compared with the same camera's daytime average. Shows when a camera is busy.
 --   vs_usual       vehicles compared with the same camera at the same hour on every day. Compares days.
 -- Both are 1 when normal, and 1.25 when 25% above normal. After dark the model misses more vehicles, so
--- traffic_index is too low from 19:00, which is_night marks. Use vs_usual there. METHODS.md explains why.
+-- traffic_index is too low from 19:00, which is_night marks. Use vs_usual there. schemas/README.md explains why.
 --
 -- To compare places, use queued: the vehicles in an image that have at least two others close by, measured in
 -- vehicle lengths. Under 6 is a clear road, and 15 or more is a crowded one, which can also be a red light.

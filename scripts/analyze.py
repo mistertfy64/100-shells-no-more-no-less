@@ -13,7 +13,7 @@ Finds traffic patterns in data/gold/, and saves tables and charts in data/analys
   incidents         when accidents and breakdowns happen on weekdays, next to traffic
 
 Run from the repository root. Traffic only includes hours before 19:00 with less than 1 mm of
-rain, because after dark and through a wet lens the model can miss vehicles. METHODS.md explains why.
+rain, because after dark and through a wet lens the model can miss vehicles. schemas/README.md explains why.
 """
 
 from pathlib import Path

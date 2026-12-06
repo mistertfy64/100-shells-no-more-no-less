@@ -39,10 +39,14 @@ scrapers/ ──► rain, incidents, roads, weather ─────────�
   camera's daytime average) and `queued` (vehicles with at least two others close by: under 6 is a clear road,
   15 or more is crowded). Five more checks guard these tables.
 
-[DATA.md](DATA.md#tables) lists every table in each layer and every gold column.
+Each folder has a README with the details:
 
-[METHODS.md](METHODS.md) explains each measure, everything we leave out and why, with the evidence for it, and how
-each analysis works.
+| Folder | Its README explains |
+|---|---|
+| [`scrapers/`](scrapers/README.md) | Each scraped source: how we collect it, its columns, coverage and attribution |
+| [`scripts/`](scripts/README.md) | The pipeline steps, how vehicles are counted and why we chose RF-DETR, how each analysis works, and the early experiments |
+| [`schemas/`](schemas/README.md) | Every table in bronze, silver and gold, the traffic measures, everything we leave out and why with the evidence, and the checks that stop a bad build |
+| [`streamlit/`](streamlit/README.md) | The dashboard pages, colours and levels |
 
 The scrapers only collect the dates and area the cameras cover, so they run after the vehicle counts.
 
@@ -59,15 +63,13 @@ The scrapers only collect the dates and area the cameras cover, so they run afte
    curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
 
-2. Clone this repository and switch to the `development` branch.
-
-3. Extract the data from inside the repository's folder:
+2. Clone this repository, and extract the data from inside the repository's folder:
    ```sh
    uv run --no-project python -m zipfile -e data.zip .
    ```
    This creates `data/` with the scraped data, the vehicle counts, and the gold and analysis tables,
    so you don't need to scrape again or run RF-DETR, which needs an NVIDIA GPU and over an hour.
-   [DATA.md](DATA.md) describes every file.
+   [What's in data.zip](#whats-in-datazip) lists the files.
 
 For the [dashboard](#dashboard), you can stop here.
 
@@ -100,16 +102,18 @@ The dashboard is in Thai and has three pages:
 - **แผนที่จราจร (Traffic map)**: the road near each camera, coloured by how crowded it is. Pick a day and hour or press play to watch the day go by, see drops where it rained, compare a road with the same hour on other days, or show incidents from Longdo
 - **Insights**: the insights below, with their charts and a map of the most crowded places
 
-A toggle at the top right switches between light and dark mode.
+A toggle at the top right switches between light and dark mode. [streamlit/README.md](streamlit/README.md) explains
+each page, the colours and the levels.
 
 ## Insights
 
 From hours before dark (06:00–18:59) with under 1 mm of rain, because after dark and through a wet lens the model can
 miss vehicles. A road counts as crowded when an image has 15 or more vehicles queued close together.
-[METHODS.md](METHODS.md) explains both rules and how each insight is calculated.
+[schemas/README.md](schemas/README.md#what-we-leave-out-and-why) explains both rules, and
+[scripts/README.md](scripts/README.md#how-each-analysis-works) how each insight is calculated.
 
-1. **Traffic jams are concentrated in 11 places, and last all day.** On weekdays, 11 of 100 places are crowded in more
-   than half of the daytime hours, and every one of them is still crowded at 11:00–14:59, not only in the rush hours.
+1. **Traffic jams are concentrated in 11 places, and last all day.** On weekdays, 11 of 100 places are crowded in at
+   least half of the daytime hours, and every one of them is still crowded at 11:00–14:59, not only in the rush hours.
    The worst are Bukkhalo junction on Charoen Nakhon Road (100% of hours), Thiam Ruam Mit junction (98%),
    Ratchada–Narathiwat junction (93%) and Ratchada–Lat Phrao junction (92%). Another 42 places are never crowded.
    *Use:* fixing signal timing or sending traffic officers to these few places would help more than measures across
@@ -131,36 +135,65 @@ The data also shows what everyone knows: weekday traffic peaks at 07:00 and 17:0
 ### CCTV images
 
 About 61,300 images from 100 BMA traffic cameras, 604–631 per camera, from August 25 to 31, 2026.
-Each camera takes one image every 10 minutes. The images and `cctv_info.csv`, the location of each
+Each camera takes one image every 10 minutes, mostly from 06:00 to 21:00. The images and `cctv_info.csv`, the location of each
 camera, were provided by the course instructors.
+
+### What's in data.zip
+
+`data.zip` holds everything the pipeline produces, apart from the lakehouse and the CCTV images. With it you can
+open the dashboard, or rebuild bronze, silver and gold, without scraping again or running vehicle detection.
+
+```
+data/
+├── raw/
+│   ├── cctv_info.csv               One row per camera: location in Thai and English, latitude, longitude
+│   │                               and image count. Provided by the course instructors
+│   ├── image_quality_cleaned.csv   Sharpness, brightness and contrast of every image, and whether it is
+│   │                               readable. From scripts/eda/detect-image-quality.py and clean-image-quality.py
+│   ├── image_hashes.csv            A hash of each image's pixels, to find cameras that keep sending
+│   │                               the same picture. From scripts/hash-images.py
+│   ├── bma_rain/                   Daily PDF reports and the hourly rainfall per station
+│   ├── longdo/                     Traffic incidents during the camera period
+│   ├── osm/roads.csv               Bangkok's roads from OpenStreetMap
+│   └── weather/                    Hourly weather from Open-Meteo
+├── rfdetr/
+│   ├── counts.csv                  One row per image: cars, motorcycles, buses, trucks and total
+│   └── detections.csv              One row per vehicle found: class, confidence and box
+├── yolo_old/counts.csv             Counts from YOLOv8n, for the model comparison in scripts/README.md
+├── yolo_new/counts.csv             Counts from YOLO26x, for the model comparison in scripts/README.md
+├── gold/                           The gold tables as CSV, which the dashboard reads
+└── analysis/                       Tables and charts from scripts/analyze.py
+```
 
 ### Scraped sources
 
 | Source | What it gives us | How we scrape it | Scraper |
 |---|---|---|---|
 | [BMA Drainage Department](https://weather.bangkok.go.th/rain/) | Hourly rainfall at 115 rain stations | Reads station names and locations from the map on the front page, requests one PDF report per day from the site's report page, and parses the hourly table in each PDF | `bma_rain.py` |
-| [Longdo Traffic](https://traffic.longdo.com/en/download) | 900 traffic incidents (accidents, breakdowns, floods, closed roads) during the camera period | Downloads the annual CSV feed and keeps the events active during the camera period | `longdo.py` |
+| [Longdo Traffic](https://traffic.longdo.com/en/download) | 900 traffic incident reports across Thailand during the camera period, 600 of them in Bangkok. We use the 299 accidents and breakdowns left after removing repeated reports | Downloads the annual CSV feed and keeps the events active during the camera period | `longdo.py` |
 | [OpenStreetMap](https://www.openstreetmap.org/relation/92277) | 235,289 roads in Bangkok with name, class, lanes and shape | Queries the Overpass API for every road inside Bangkok's boundary | `osm.py` |
 | [Open-Meteo](https://open-meteo.com/en/docs/historical-weather-api) | Hourly temperature, humidity and cloud cover at six points | Historical Weather API | `open_meteo.py` |
 
-[DATA.md](DATA.md#scraped-sources) lists every column, the coverage and the attribution of each source.
+[scrapers/README.md](scrapers/README.md) lists every column, the coverage and the attribution of each source.
 We use the BMA stations for rain, because Open-Meteo's rainfall often disagrees with the camera images.
 
 ### Vehicle detection
 
 We first counted vehicles with YOLOv8n, then YOLO26x, and finally RF-DETR Large, which finds the most vehicles,
-especially at night and motorcycles. [METHODS.md](METHODS.md#choosing-a-detection-model) compares the three.
+especially at night and motorcycles. [scripts/README.md](scripts/README.md#choosing-a-detection-model) compares the three.
 
 ## Folder structure
 
 ```
 ├── scrapers/
+│   ├── README.md              Each source: how it is collected, its columns, coverage and attribution
 │   ├── bma_rain.py            Rainfall per station per hour, from the BMA's daily PDF reports
 │   ├── longdo.py              Traffic incidents from Longdo, cut to the camera period
 │   ├── osm.py                 Bangkok's roads from OpenStreetMap, as of the last camera date
 │   ├── open_meteo.py          Hourly weather for six points in the camera area
 │   └── camera_period.py       First and last camera timestamps, which the other scrapers use as their date range
 ├── scripts/
+│   ├── README.md              The pipeline steps, vehicle detection, how each analysis works, early experiments
 │   ├── run-pipeline.py        Prefect flow that runs every step below in order
 │   ├── detect-vehicles.py     Finds cars, motorcycles, buses and trucks in every image with RF-DETR Large
 │   ├── hash-images.py         Hashes each image's pixels, to find repeated pictures from stuck cameras
@@ -171,23 +204,24 @@ especially at night and motorcycles. [METHODS.md](METHODS.md#choosing-a-detectio
 │   ├── eda/                   Early experiments: image quality, OCR of timestamps, and YOLO, which RF-DETR replaced
 │   └── setup/                 Early experiment: checks which images show a timestamp (run by setup.sh)
 ├── schemas/
+│   ├── README.md              Every table, the traffic measures, what is left out and why, and the checks
 │   ├── bronze.sql             Raw tables, one per source file
 │   ├── silver.sql             Typed and cleaned tables
 │   └── gold.sql               Tables for the dashboard and analysis, with what each column means
 ├── streamlit/
+│   ├── README.md              The dashboard pages, colours and levels
 │   ├── main.py                Entry point: page navigation and the dark mode toggle
 │   ├── overview.py            Overview page
 │   ├── traffic_map.py         Traffic map page
 │   ├── insights.py            Insights page
 │   └── common.py              Shared data loading, map and colour helpers
 ├── .streamlit/config.toml     Dashboard theme
-├── pyproject.toml, uv.lock    Python dependencies for the dashboard
+├── pyproject.toml, uv.lock    Python dependencies of the early experiments in scripts/eda/. The other scripts
+│                              list their own at the top, and uv installs them when they run
 ├── data.zip                   All the data below. Extract it to create data/
-├── DATA.md                    The data: every file in data/, each scraped source, and the bronze, silver and gold tables
-├── METHODS.md                 How vehicles are counted, what is left out and why, and how each analysis works
 │
 │   Created by extracting data.zip or running the pipeline, not in Git:
-├── data/                      See DATA.md
+├── data/                      See What's in data.zip above
 └── lakehouse/                 The DuckLake catalog and its files, created by the pipeline
 ```
 

@@ -1,7 +1,7 @@
 [project]
 name = "100-shells-no-more-no-less"
 version = "0.1.0"
-description = "Add your description here"
+description = "Bangkok traffic from 100 CCTV cameras: vehicle counts, a bronze / silver / gold lakehouse, analysis and a Streamlit dashboard"
 readme = "README.md"
 authors = [
     { name = "Tinnaphop Choonchuachan", email = "mistertfy64@mistertfy64.com" }
